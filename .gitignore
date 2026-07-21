@@ -20,3 +20,6 @@ site/
 # Unused scan exports
 assets/web/_pdfcheck-*.jpg
 assets/web/_scan-*.jpg
+
+# Private job-application documents — never publish
+Applications/
