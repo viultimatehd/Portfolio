@@ -23,3 +23,6 @@ assets/web/_scan-*.jpg
 
 # Private job-application documents — never publish
 Applications/
+
+# Raw footage / working video exports — not part of the site
+VidContent/
