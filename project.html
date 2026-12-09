@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>E1 Series Simulator — Ben Jeffreys</title>
-<meta name="description" content="Case study: the E1 Series racing simulator game for fan engagement and live events, with game design, QA and live-event support by Ben Jeffreys at Badass Studios." />
+<title>E1 Series Simulator — game design — Ben Jeffreys</title>
+<meta name="description" content="Case study: sole game designer on the E1 Series racing game, built in Unreal Engine 5. Onboarding, progression, customisation, HUD and game feel, by Ben Jeffreys at Badass Studios." />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
@@ -60,13 +60,14 @@
 <main class="wrap">
   <p class="ph-eyebrow">SIMULATION &middot; RACING GAME</p>
   <h1 class="title">E1 Series Simulator</h1>
-  <p class="subtitle">A racing simulator game for the UIM E1 world championship — built for fan engagement and played at live race weekends.</p>
+  <p class="subtitle">A foiling-boat racing game for the UIM E1 world championship, built in Unreal Engine 5. I am the sole game designer: I own the player experience from first launch to long-term progression.</p>
 
   <div class="metabar">
-    <div class="item"><h4>Role</h4><p>Sole game designer (previously QA)</p></div>
+    <div class="item"><h4>Role</h4><p>Sole game designer</p></div>
     <div class="item"><h4>Studio</h4><p>Badass Studios</p></div>
-    <div class="item"><h4>Type</h4><p>Racing simulator</p></div>
-    <div class="item"><h4>Context</h4><p>E1 fan engagement &middot; live events</p></div>
+    <div class="item"><h4>Engine</h4><p>Unreal Engine 5</p></div>
+    <div class="item"><h4>Scope</h4><p>Onboarding · progression · UI/UX · game feel</p></div>
+    <div class="item"><h4>Context</h4><p>E1 fan engagement &middot; live race weekends</p></div>
   </div>
 
   <div class="hero-media">
@@ -75,18 +76,38 @@
 
   <section class="block">
     <h2>Overview</h2>
-    <p>Alongside the AR work, Badass Studios built a <strong>racing simulator game</strong> for the E1 Series — a way for fans to get behind the wheel of the electric powerboats, both online and at live race weekends. The sizzle above is from the <strong>Miami</strong> round.</p>
-    <p>I started on the simulator in QA and supporting development, and ran the arcade gaming setup at live events so fans could play on-site. I am now its sole game designer.</p>
+    <p>Badass Studios built a racing game for the E1 Series so fans can get behind the wheel of the electric foiling powerboats, both online and at live race weekends. The sizzle above is from the Miami round. I joined on QA and live-event support, and I am now the sole game designer, designing the whole player journey and handing it to engineers and artists as specs they can build from.</p>
   </section>
 
   <section class="block">
-    <h2>What I did</h2>
+    <h2>Teaching by doing: the tutorial</h2>
+    <p>The first-launch tutorial is a single continuous drive on a bespoke training map. It hands control over in steps: the boat's auto-trim and auto-lift assists are switched off one at a time, so the player learns each skill by using it and never reads a wall of instructions. A newcomer ends up flying a boat they actually understand.</p>
+  </section>
+
+  <section class="block">
+    <h2>Progression and customisation</h2>
     <ul class="bullets">
-      <li>Sole game designer on the simulator, responsible for how it plays for a fan audience.</li>
-      <li><strong>Tested and supported development</strong> of the simulator across builds, feeding issues and feedback back into the team.</li>
-      <li>Ran <strong>arcade gaming support at live events</strong> — setup, operation and front-of-house for fans.</li>
-      <li>Helped tune the experience for a <strong>fan-engagement audience</strong>: quick to pick up, fun to play, true to the racing.</li>
+      <li>Designed the progression system: account levelling on a 50-level XP curve, a 49-level reward ladder and a 40-tier Season Pass, so there is always a next goal in reach.</li>
+      <li>Designed the store and the Paddock, where players dress the boat, pilot and profile by component, with a camera that frames each part as you edit it.</li>
+      <li>Designed the main menu, map select, settings and controls, and the in-race HUD, including a mini-map and lap timing, for gamepad, keyboard and steering wheel.</li>
     </ul>
+  </section>
+
+  <section class="block">
+    <h2>Game feel: the speed programme</h2>
+    <p>Playtesters said the boats felt slow. I led a multi-phase speed-feel programme to fix it: camera work, speed-driven field of view, vibration and spray, with the physics left untouched. It is a good example of how I work: find the problem in playtests, change the experience rather than the numbers, and test again.</p>
+  </section>
+
+  <section class="block">
+    <h2>How I work</h2>
+    <ul class="bullets">
+      <li>Every feature has a design doc, a tracked work item, tests and playtest-driven iteration.</li>
+      <li>Weekly playtest passes, with feedback turned into prioritised fixes.</li>
+      <li>Close collaboration with engineering, art and backend; I work in Unreal's UMG, Blueprints and Enhanced Input, and read the C++ and scripting layers well enough to write specs engineers can act on.</li>
+      <li>AI-assisted tooling throughout, to move faster on documents and prototypes.</li>
+      <li>Perforce and Jira workflows, with code review.</li>
+    </ul>
+    <p style="font-size:13px;color:var(--text-4);margin-top:16px">Details of the live-service backend and economy are kept out of this page for client confidentiality.</p>
   </section>
 
   <nav class="pager">
