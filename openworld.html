@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Semi-Open-World Prototype — level design in Unreal — Ben Jeffreys</title>
+<meta name="description" content="Case study: a personal semi-open-world prototype in Unreal Engine. From game design document and 2D level design to a white-boxed, playable 3D prototype with working AI. By Ben Jeffreys." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  :root{--bg:#0c0d10;--bg-2:#101319;--bg-3:#14171d;--line:#1e2025;--line-2:#23262d;--text:#f4f5f7;--text-2:#aeb2bc;--text-3:#8a8e98;--text-4:#6b6e76;--teal:#5de0c4;--violet:#9a92ef;--radius:10px;--maxw:880px;--font:'Inter',system-ui,-apple-system,sans-serif;--mono:'JetBrains Mono',ui-monospace,monospace}
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{scroll-behavior:smooth}
+  body{background:var(--bg);color:var(--text);font-family:var(--font);line-height:1.7;-webkit-font-smoothing:antialiased}
+  a{color:inherit;text-decoration:none}
+  img,video{display:block;max-width:100%}
+  .wrap{max-width:var(--maxw);margin:0 auto;padding:0 28px}
+  header{position:sticky;top:0;z-index:50;background:rgba(12,13,16,0.78);backdrop-filter:blur(12px);border-bottom:0.5px solid var(--line)}
+  .nav{display:flex;align-items:center;justify-content:space-between;height:64px;max-width:var(--maxw);margin:0 auto;padding:0 28px}
+  .brand{font-weight:500;font-size:15px}
+  .back{font-size:13.5px;color:var(--text-2);font-family:var(--mono)}
+  .back:hover{color:var(--text)}
+  .ph-eyebrow{font-family:var(--mono);font-size:12px;letter-spacing:0.16em;color:var(--violet);margin:54px 0 16px}
+  h1.title{font-size:clamp(28px,4.6vw,44px);font-weight:600;line-height:1.16;letter-spacing:-0.01em;max-width:720px}
+  .subtitle{color:var(--text-2);font-size:17px;margin-top:18px;max-width:640px}
+  .metabar{display:flex;flex-wrap:wrap;gap:34px;margin:34px 0 0;padding:22px 0;border-top:0.5px solid var(--line);border-bottom:0.5px solid var(--line)}
+  .metabar .item h4{font-family:var(--mono);font-size:10.5px;letter-spacing:0.12em;color:var(--text-4);text-transform:uppercase;margin-bottom:6px}
+  .metabar .item p{font-size:14px;color:var(--text)}
+  .hero-media{margin:34px 0;width:100%;aspect-ratio:16/9;border-radius:var(--radius);border:0.5px solid var(--line-2);overflow:hidden;object-fit:cover;background:var(--bg-2)}
+  section.block{margin:54px 0}
+  section.block h2{font-size:13px;font-family:var(--mono);letter-spacing:0.12em;color:var(--text-4);text-transform:uppercase;margin-bottom:16px}
+  section.block p{color:var(--text-2);font-size:16.5px;margin-bottom:16px;max-width:680px}
+  section.block strong{color:var(--text);font-weight:500}
+  ul.bullets{list-style:none;max-width:680px}
+  ul.bullets li{color:var(--text-2);font-size:16px;padding:9px 0 9px 22px;position:relative;border-top:0.5px solid var(--line)}
+  ul.bullets li:before{content:"";position:absolute;left:0;top:18px;width:7px;height:7px;border-radius:50%;background:var(--violet)}
+  figure{margin:24px 0}
+  figure img{width:100%;border-radius:var(--radius);border:0.5px solid var(--line-2);background:var(--bg-3)}
+  figcaption{font-family:var(--mono);font-size:11.5px;color:var(--text-4);margin-top:10px}
+  .gallery{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:24px 0}
+  .gallery img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:var(--radius);border:0.5px solid var(--line-2);background:var(--bg-3)}
+  .pager{display:flex;justify-content:space-between;border-top:0.5px solid var(--line);margin-top:60px;padding:26px 0;font-size:14px}
+  .pager a:hover{color:var(--text)}
+  .pager .mono{font-family:var(--mono);font-size:11px;color:var(--text-4);display:block;margin-bottom:4px}
+  footer{border-top:0.5px solid var(--line);padding:28px 0;margin-top:10px}
+  .foot{display:flex;justify-content:space-between;font-size:12.5px;color:var(--text-4);flex-wrap:wrap;gap:10px}
+  .foot .mono{font-family:var(--mono)}
+  .note{font-family:var(--mono);font-size:12px;color:var(--text-4);border-left:2px solid var(--violet);padding-left:12px;margin:18px 0}
+  .video-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:24px 0}
+  .video-card{border:0.5px solid var(--line);border-radius:var(--radius);overflow:hidden;background:var(--bg-2)}
+  .video-card iframe{width:100%;aspect-ratio:16/9;border:0}
+  @media(max-width:780px){.video-grid{grid-template-columns:1fr}}
+  @media(max-width:680px){.gallery{grid-template-columns:1fr}.metabar{gap:22px}}
+  .media-ph{display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:12px;letter-spacing:0.14em;color:var(--text-4);background:radial-gradient(circle at 70% 35%, rgba(93,224,196,0.14), transparent 55%), var(--bg-2)}
+</style>
+</head>
+<body>
+<header>
+  <div class="nav">
+    <a class="brand" href="index.html">Ben Jeffreys</a>
+    <a class="back" href="index.html">&larr; All work</a>
+  </div>
+</header>
+
+<main class="wrap">
+  <p class="ph-eyebrow">PERSONAL PROJECT &middot; LEVEL DESIGN &amp; PROTOTYPING</p>
+  <h1 class="title">Semi-Open-World Prototype</h1>
+  <p class="subtitle">A personal Unreal Engine project. I wrote the game design document, drew the world as 2D level design documents, then white-boxed it in 3D and built a playable prototype with working enemy AI and core gameplay systems.</p>
+
+  <div class="metabar">
+    <div class="item"><h4>Role</h4><p>Solo: design, layout, prototyping</p></div>
+    <div class="item"><h4>Engine</h4><p>Unreal Engine</p></div>
+    <div class="item"><h4>Method</h4><p>GDD · 2D level docs · white-box · playtest</p></div>
+    <div class="item"><h4>Tools</h4><p>Claude for iterating on mechanics</p></div>
+  </div>
+
+  <img class="hero-media" src="assets/web/openworld-action-1.jpg" alt="Mid-firefight in the industrial district: a mech advances between cargo stacks as tracer fire crosses the frame">
+
+  <section class="block">
+    <h2>Overview</h2>
+    <p>I built this to test myself on the full path from paper to playable: a game design document to set the goals, 2D level design documents to plan the space, and a white-boxed 3D world in Unreal to prove the layout actually plays.</p>
+    <p>The prototype is playable end to end, with working enemy AI and the core systems in place, so layout and pacing decisions can be tested in engine rather than argued about on paper.</p>
+  </section>
+
+  <section class="block">
+    <h2>From 2D documents to a 3D space</h2>
+    <p>The level design documents came first: routes, sightlines, points of interest and where encounters happen. White-boxing then tested those plans at real scale, where distances, cover and traversal time often play differently from how they read on the page, and the layout was adjusted to match.</p>
+  </section>
+
+  <section class="block">
+    <h2>In play</h2>
+    <p>The prototype plays as a fast, movement-led shooter: wall-running, sprinting, jumping and firing across the district, with enemy AI that advances, takes cover and fires back. Enemies other than the mech are placeholder blocks for now, so these are prototype captures, not final art.</p>
+    <div class="gallery">
+      <img src="assets/web/openworld-action-2.jpg" alt="Wall-running along a warehouse wall above the cargo lanes" loading="lazy">
+      <img src="assets/web/openworld-action-4.jpg" alt="Wider view of the firefight with a mech, grunts and incoming tracer fire" loading="lazy">
+    </div>
+    <figure>
+      <img src="assets/web/openworld-action-6.jpg" alt="Dropping in from above, firing at an enemy on the ground" loading="lazy">
+      <figcaption>// dropping in from above, mid-fight</figcaption>
+    </figure>
+  </section>
+
+  <section class="block">
+    <h2>The district</h2>
+    <p>The most developed area is an industrial district on the plains: drilling rigs, container lanes, storage tanks and warehouse blocks, laid out so a player can read the space from the ground and from above. It is still a blockout, with early art.</p>
+    <figure>
+      <img src="assets/web/openworld-poster.jpg" alt="Aerial view of the white-boxed industrial district: drilling rigs, cargo lanes and warehouse blocks" loading="lazy">
+      <figcaption>// the district from above: rigs, cargo lanes and warehouse blocks</figcaption>
+    </figure>
+    <figure>
+      <img src="assets/web/openworld-shot-4.jpg" alt="Top-down view of the district grid" loading="lazy">
+      <figcaption>// top-down: the district grid, routes and landmarks</figcaption>
+    </figure>
+    <div class="gallery">
+      <img src="assets/web/openworld-shot-1.jpg" alt="Approach to the district from the open plains" loading="lazy">
+      <img src="assets/web/openworld-shot-2.jpg" alt="Elevated view over rigs, containers and tanks" loading="lazy">
+      <img src="assets/web/openworld-shot-3.jpg" alt="Ground level at the storage tanks" loading="lazy">
+    </div>
+  </section>
+
+  <section class="block">
+    <h2>AI-assisted iteration</h2>
+    <p>I used Claude throughout to speed up the build: turning the 2D documents into a 3D prototype faster, and iterating on mechanics, trying variations and refining them, so more of my time went on how the space and systems feel to play.</p>
+  </section>
+
+  <nav class="pager">
+    <a href="index.html"><span class="mono">BACK TO</span>All work</a>
+    <a href="mocap.html"><span class="mono">NEXT</span>Mocap &rarr; AR &rarr;</a>
+  </nav>
+</main>
+
+<footer>
+  <div class="wrap foot">
+    <span>&copy; 2026 Ben Jeffreys</span>
+    <span class="mono"><a href="mailto:benjeffreyshd@gmail.com">Email</a></span>
+  </div>
+</footer>
+</body>
+</html>
