@@ -108,6 +108,9 @@
   .card.c-violet .thumb{background:radial-gradient(circle at 35% 60%, rgba(127,119,221,0.18), transparent 55%), var(--bg-3)}
   .card .thumb img,.card .thumb video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
   .card .thumb .ph{font-size:34px}
+  .card .thumb .ph.mono{font-family:var(--mono);font-size:12px;letter-spacing:0.16em;color:var(--text-4)}
+  .card.static{cursor:default}
+  .card.static:hover{transform:none}
   .card.c-teal .thumb .ph{color:var(--teal)}
   .card.c-violet .thumb .ph{color:var(--violet)}
   .card .meta{order:-1;padding:0 2px 11px}
@@ -215,7 +218,7 @@
   <section id="work">
     <div class="sec-head">
       <h2>Selected work</h2>
-      <span class="count">06</span>
+      <span class="count">08</span>
     </div>
     <div class="work">
 
@@ -249,6 +252,38 @@
           <p>Lead designer &amp; producer · ship's bridge VR · built for Royal Navy training</p>
         </div>
       </a>
+      <a class="card c-teal" href="project.html">
+        <div class="thumb">
+          <span class="tag">SIMULATION · GAME</span>
+          <img src="https://img.youtube.com/vi/-potR7VruYc/hqdefault.jpg" alt="E1 Series racing simulator" loading="lazy">
+        </div>
+        <div class="meta">
+          <h3>E1 Series Simulator</h3>
+          <p>Game designer · race simulator for fans, played at live race weekends · Badass Studios</p>
+        </div>
+      </a>
+      <a class="card c-teal" href="openworld.html">
+        <div class="thumb">
+          <span class="tag">UNREAL · LEVEL DESIGN</span>
+          <span class="ph mono">// FOOTAGE COMING SOON</span>
+        </div>
+        <div class="meta">
+          <h3>Open-World Prototype</h3>
+          <p>Personal project · GDD and 2D level docs to a playable, white-boxed 3D world with working AI</p>
+        </div>
+      </a>
+
+      <div class="card c-violet static">
+        <div class="thumb">
+          <span class="tag">UNANNOUNCED</span>
+          <span class="ph mono">// UNDER WRAPS</span>
+        </div>
+        <div class="meta">
+          <h3>Unannounced game</h3>
+          <p>Story-driven third-person action game · Unreal Engine 5 · game design in a small independent team, in pre-production</p>
+        </div>
+      </div>
+
       <a class="card c-teal" href="mocap.html">
         <div class="thumb">
           <span class="tag">MOCAP · AR</span>
@@ -257,16 +292,6 @@
         <div class="meta">
           <h3>Mocap &rarr; AR</h3>
           <p>Performance capture into AR · Apple Vision Pro &amp; live Meta Quest 3</p>
-        </div>
-      </a>
-      <a class="card c-teal" href="project.html">
-        <div class="thumb">
-          <span class="tag">SIMULATION · GAME</span>
-          <img src="https://img.youtube.com/vi/-potR7VruYc/hqdefault.jpg" alt="E1 Series racing simulator" loading="lazy">
-        </div>
-        <div class="meta">
-          <h3>E1 Series Simulator</h3>
-          <p>Race simulator for fan engagement · Badass Studios</p>
         </div>
       </a>
       <a class="card c-teal" href="archviz.html">
@@ -289,7 +314,7 @@
     <div class="about">
       <div class="bio">
         <p>I'm an immersive XR designer. I take experiences from concept to delivery, and the part I care about most is how they play: how a space is laid out, how the challenge ramps, how clear the next action is, and what changes after the playtest.</p>
-        <p>On Shatterfall, a co-op tabletop survival game made with a team of four, I designed the difficulty-scaling system, balanced items and paced encounters across two external playtest cycles. I was lead designer and producer on a VR helmsman trainer for our client MetaverseVR, recreating a ship's bridge as a believable, learnable space built for Royal Navy training. At Badass Studios I own the AR companion app for the E1 Series, from UI/UX to scene composition and live data, and contributed to the AR/VR technology in E1's award-winning broadcast. I also prototyped an Apple Vision Pro concept during an internship at Take-Two Interactive.</p>
+        <p>On Shatterfall, a co-op tabletop survival game made with a team of four, I designed the difficulty-scaling system, balanced items and paced encounters across two external playtest cycles. I was lead designer and producer on a VR helmsman trainer for our client MetaverseVR, recreating a ship's bridge as a believable, learnable space built for Royal Navy training. At Badass Studios I'm game designer on the E1 Series racing simulator, which fans play at live race weekends, and I own the AR companion app for the E1 Series, from UI/UX to scene composition and live data, and contributed to the AR/VR technology in E1's award-winning broadcast. I also prototyped an Apple Vision Pro concept during an internship at Take-Two Interactive.</p>
         <p>Before XR I trained and worked as an actor, and I now perform and direct on the motion-capture stage at Portsmouth's CCIXR. That theatre background shapes how I design physical, shared experiences: staging a scene, blocking movement, and reading how a room performs for the people inside it.</p>
         <p>I work hands-on in engine. In Unity I built the E1 AR app with programming support from the team, and worked in-scene on the Helmsman trainer. In Unreal I took my own 2D level design documents to a playable 3D prototype of an open world. I use AI tools day to day: Claude Design and MCP for rapid prototyping at Badass Studios, and Claude to iterate on and refine mechanics in my personal prototypes. Around that: Figma, Miro, Notion and Jira. Programming is the area I'm actively developing: foundational C#, and I'm learning Python. Touchstones I return to: Knights of the Old Republic and Baldur's Gate 3 for reactive systems, Elden Ring for environmental storytelling, and Titanfall 2 for level design.</p>
         <p class="skills-label">Skills</p>
