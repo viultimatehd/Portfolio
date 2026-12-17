@@ -39,11 +39,12 @@ const COUNTRIES = [
     img: 'https://img.youtube.com/vi/qU6kh3WD3HM/hqdefault.jpg', color: '#5de0c4', size: 0.25 },
 ];
 
-const R = 20;              // planet radius (sea level)
+const R = 48;              // planet radius (sea level): bigger = flatter underfoot
 const SEA_FLOOR = -1.4;    // relative to sea level
 const PEAK = 1.6;          // plateau height of an island
-const SPEED = { walk: 4.2, boat: 6.5, plane: 13 };
-const ALT = { walk: 0, boat: 0.05, plane: 7 };
+const SPEED = { walk: 10, boat: 15.5, plane: 31 };
+const VS = 1.5;            // vehicle / landmark scale
+const ALT = { walk: 0, boat: 0.05, plane: 10 };
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // Spread island centres evenly (Fibonacci sphere), home first.
@@ -109,7 +110,7 @@ renderer.toneMappingExposure = 1.05;
 
 const scene = new Scene();
 scene.background = new Color('#07080b');
-const camera = new PerspectiveCamera(55, 1, 0.1, 400);
+const camera = new PerspectiveCamera(50, 1, 0.1, 1200);
 
 scene.add(new HemisphereLight('#bfeee4', '#2a2350', 1.1));
 scene.add(new AmbientLight('#ffffff', 0.15));
@@ -120,17 +121,17 @@ scene.add(sun, sun.target);
 {
   const g = new BufferGeometry(), p = [];
   for (let i = 0; i < 1400; i++) {
-    const v = new Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(160 + Math.random() * 80);
+    const v = new Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(420 + Math.random() * 120);
     p.push(v.x, v.y, v.z);
   }
   g.setAttribute('position', new Float32BufferAttribute(p, 3));
-  scene.add(new Points(g, new PointsMaterial({ color: '#cfd6ff', size: 0.6, sizeAttenuation: true })));
+  scene.add(new Points(g, new PointsMaterial({ color: '#cfd6ff', size: 1.6, sizeAttenuation: true })));
 }
 
 let landMesh, seaMesh;
 // land: displaced icosphere, flat shaded, coloured by height
 {
-  const geo = new IcosahedronGeometry(1, 56).toNonIndexed();
+  const geo = new IcosahedronGeometry(1, 72);
   const pos = geo.attributes.position, col = [], d = new Vector3(), c = new Color();
   const sand = new Color('#e6d3a3'), grass = new Color('#3fae8c'), grass2 = new Color('#2d8a7a'),
         rock = new Color('#6f6a8f'), floor = new Color('#1b3550');
@@ -167,7 +168,7 @@ const seaUniforms = { uTime: { value: 0 } };
        float sw = sin(position.x*0.9 + uTime*1.3) * cos(position.z*0.8 + uTime) * 0.06;
        transformed += normalize(position) * sw;`);
   };
-  seaMesh = new Mesh(new IcosahedronGeometry(R, 28), mat);
+  seaMesh = new Mesh(new IcosahedronGeometry(R, 40), mat);
   scene.add(seaMesh);
 }
 
@@ -199,19 +200,19 @@ function anyTangent(up) {
   const treeGeo = new ConeGeometry(0.42, 1.3, 6); treeGeo.translate(0, 0.9, 0);
   const trunkGeo = new CylinderGeometry(0.09, 0.12, 0.4, 5); trunkGeo.translate(0, 0.2, 0);
   const rockGeo = new IcosahedronGeometry(0.35, 0);
-  const trees = new InstancedMesh(treeGeo, new MeshStandardMaterial({ color: '#2f9a78', flatShading: true }), 420);
-  const trunks = new InstancedMesh(trunkGeo, new MeshStandardMaterial({ color: '#6b4a3a', flatShading: true }), 420);
-  const rocks = new InstancedMesh(rockGeo, new MeshStandardMaterial({ color: '#7d78a3', flatShading: true }), 120);
+  const trees = new InstancedMesh(treeGeo, new MeshStandardMaterial({ color: '#2f9a78', flatShading: true }), 900);
+  const trunks = new InstancedMesh(trunkGeo, new MeshStandardMaterial({ color: '#6b4a3a', flatShading: true }), 900);
+  const rocks = new InstancedMesh(rockGeo, new MeshStandardMaterial({ color: '#7d78a3', flatShading: true }), 260);
   const o = new Object3D(); let nt = 0, nr = 0, tries = 0;
-  while ((nt < 420 || nr < 120) && tries++ < 40000) {
+  while ((nt < 900 || nr < 260) && tries++ < 120000) {
     const d = new Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
     const h = heightAt(d); if (h < 0.4) continue;
     const c = countryNear(d); if (c && Math.acos(d.dot(c.dir)) < c.size * 0.42) continue; // keep plaza clear
     o.position.copy(d).multiplyScalar(R + h - 0.05);
     orient(o, d, anyTangent(d)); o.rotateY(Math.random() * 6.28);
     const s = 0.4 + Math.random() * 0.4; o.scale.set(s, s, s); o.updateMatrix();
-    if (h < 2.2 && nt < 420) { trees.setMatrixAt(nt, o.matrix); trunks.setMatrixAt(nt++, o.matrix); }
-    else if (nr < 120) { rocks.setMatrixAt(nr++, o.matrix); }
+    if (h < 2.2 && nt < 900) { trees.setMatrixAt(nt, o.matrix); trunks.setMatrixAt(nt++, o.matrix); }
+    else if (nr < 260) { rocks.setMatrixAt(nr++, o.matrix); }
   }
   trees.count = trunks.count = nt; rocks.count = nr;
   scene.add(trees, trunks, rocks);
@@ -222,13 +223,13 @@ const clouds = new Group();
 {
   const mat = new MeshStandardMaterial({ color: '#e9ecff', flatShading: true, roughness: 1, transparent: true, opacity: 0.92 });
   const g = new IcosahedronGeometry(1, 0);
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 28; i++) {
     const c = new Group(), d = new Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
     for (let k = 0; k < 3 + (i % 3); k++) {
       const m = new Mesh(g, mat); m.position.set((k - 1.5) * 1.1, Math.random() * 0.4, Math.random() * 0.8);
-      const s = 0.8 + Math.random() * 0.8; m.scale.set(s, s * 0.7, s); c.add(m);
+      const s = 1.2 + Math.random() * 1.2; m.scale.set(s, s * 0.7, s); c.add(m);
     }
-    c.position.copy(d).multiplyScalar(R + 10 + Math.random() * 2); orient(c, d, anyTangent(d));
+    c.position.copy(d).multiplyScalar(R + 14 + Math.random() * 3); orient(c, d, anyTangent(d));
     clouds.add(c);
   }
   scene.add(clouds);
@@ -246,6 +247,7 @@ for (const c of COUNTRIES) {
   const beam = new Mesh(new CylinderGeometry(0.08, 0.08, 14, 6, 1, true), new MeshBasicMaterial({ color: col, transparent: true, opacity: 0.35, blending: AdditiveBlending, depthWrite: false }));
   beam.position.y = 8;
   g.add(plinth, ring, beam);
+  g.scale.setScalar(VS * 1.2);
   g.position.copy(c.dir).multiplyScalar(base);
   orient(g, c.dir, anyTangent(c.dir));
   scene.add(g);
@@ -410,30 +412,49 @@ function travelTo(dir) {
   ui.hint.classList.add('gone');
 }
 
-let down = null;
+const pts = new Map();   // active pointers
+let down = null, rotating = false, lastMidX = 0;
+const midX = () => { let t = 0; pts.forEach((v) => (t += v.x)); return t / pts.size; };
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 canvas.addEventListener('pointerdown', (e) => {
-  if (!e.isPrimary) return;
-  down = e.pointerId; canvas.setPointerCapture(e.pointerId);
+  pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  canvas.setPointerCapture(e.pointerId);
+  if (e.button !== 0 || pts.size > 1) { rotating = true; down = null; lastMidX = midX(); return; }  // right/middle drag or two fingers = rotate
+  down = e.pointerId;
   const d = pickSurface(e); if (d) travelTo(d);
 });
-canvas.addEventListener('pointermove', (e) => { // hold + drag keeps steering, like holding the mouse down
-  if (e.pointerId !== down) return;
+canvas.addEventListener('pointermove', (e) => {
+  if (!pts.has(e.pointerId)) return;
+  pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (rotating) { const m = midX(); camDrag += (m - lastMidX) * 0.008; lastMidX = m; return; }
+  if (e.pointerId !== down) return;   // hold + drag keeps steering
   const d = pickSurface(e); if (d) travelTo(d);
 });
-const upEvt = (e) => { if (e.pointerId === down) down = null; };
+const upEvt = (e) => { pts.delete(e.pointerId); if (e.pointerId === down) down = null; if (!pts.size) rotating = false; else lastMidX = midX(); };
 canvas.addEventListener('pointerup', upEvt); canvas.addEventListener('pointercancel', upEvt);
+canvas.addEventListener('wheel', (e) => { e.preventDefault(); camZoom = MathUtils.clamp(camZoom * (1 + e.deltaY * 0.001), 0.6, 1.8); }, { passive: false });
+// on-screen rotate buttons (hold)
+for (const [id, dir] of [['#rotL', -1], ['#rotR', 1]]) {
+  const b = $(id), stop = () => { camSpin = 0; };
+  b.addEventListener('pointerdown', (e) => { e.preventDefault(); camSpin = dir; });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach((n) => b.addEventListener(n, stop));
+}
 
 addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
-  if (k === 'm') toggleMap();
+  if (k === 'q' || k === 'arrowleft') camSpin = -1;
+  else if (k === 'e' || k === 'arrowright') camSpin = 1;
+  else if (k === 'm') toggleMap();
   else if (k === 'escape') toggleMap(false);
-  else if ((k === 'e' || k === 'enter') && current && document.activeElement === document.body) location.href = current.href;
+  else if (k === 'enter' && current && document.activeElement === document.body) location.href = current.href;
 });
 
 // ---------------------------------------------------------------- loop
 const tmp = new Vector3(), tmp2 = new Vector3(), camPos = new Vector3(), camLook = new Vector3();
 let first = true, last = performance.now(), time = 0;
 const camUp = new Vector3(0, 1, 0);
+const camRef = player.fwd.clone().negate();   // unit tangent pointing from player towards camera
+let camSpin = 0, camDrag = 0, camZoom = 1;
 
 function step(dt) {
   time += dt;
@@ -450,10 +471,10 @@ function step(dt) {
       const side = tmp2.crossVectors(p.up, p.fwd).dot(tmp);      // >0 → target on left
       const ahead = p.fwd.dot(tmp);
       turn = ahead < 0 ? (side >= 0 ? 1 : -1) : MathUtils.clamp(side * 4, -1, 1);
-      thr = MathUtils.clamp(ahead * 1.5 + 0.35, 0.15, 1) * smooth(0.25, 2, dist);
+      thr = MathUtils.clamp(ahead * 1.5 + 0.35, 0.15, 1) * smooth(0.5, 5, dist);
       if (p.mode === 'plane') thr = 1;
     }
-    const arrive = p.mode === 'plane' ? 1.8 : 0.35;
+    const arrive = p.mode === 'plane' ? 4 : 0.8;
     if (dist < arrive) {
       p.target = null; marker.visible = false;
       if (p.mode === 'plane') setMode(groundAt(p.up) > 0.02 ? 'walk' : 'boat');
@@ -492,7 +513,7 @@ function step(dt) {
   // vehicle animation
   p.morph = Math.min(1, p.morph + dt * 4);
   const s = REDUCED ? 1 : 1 - Math.pow(1 - p.morph, 3) * 0.9 + Math.sin(p.morph * Math.PI) * 0.15;
-  const m = p.models[p.mode]; m.scale.setScalar(s);
+  const m = p.models[p.mode]; m.scale.setScalar(s * VS);
   if (p.mode === 'walk') {
     const mv = Math.min(1, p.speed / SPEED.walk);
     m.userData.body.position.y = 0.6 + Math.abs(Math.sin(time * 11)) * 0.12 * mv;
@@ -503,7 +524,7 @@ function step(dt) {
     m.userData.prop.rotation.z += dt * 40;
   }
 
-  if (marker.visible) { marker.userData.t += dt; const k = 1 + Math.sin(marker.userData.t * 6) * 0.15; marker.scale.set(k, k, k); }
+  if (marker.visible) { marker.userData.t += dt; const k = 1 + Math.sin(marker.userData.t * 6) * 0.15; marker.scale.set(k * VS, k * VS, k * VS); }
   for (const gt of gates) {
     gt.ring.rotation.y += dt * 0.8;
     gt.beam.material.opacity = 0.25 + Math.sin(time * 2 + gt.c.dir.x * 5) * 0.1;
@@ -516,14 +537,16 @@ function step(dt) {
     if (f.life <= 0) { scene.remove(f.m); f.m.material.dispose(); puffs.splice(i, 1); }
   }
 
-  sun.position.copy(p.up).multiplyScalar(60).addScaledVector(p.fwd, -30).add(tmp.crossVectors(p.up, p.fwd).multiplyScalar(25));
+  sun.position.copy(p.up).multiplyScalar(140).addScaledVector(p.fwd, -60).add(tmp.crossVectors(p.up, p.fwd).multiplyScalar(60));
 
-  // chase camera
+  // camera: holds its own bearing (does not swing with the player's heading); the user spins it
   const plane = p.mode === 'plane';
-  const dist = plane ? 13 : 10, height = plane ? 6 : 6.5;
-  camPos.copy(p.root.position).addScaledVector(p.up, height).addScaledVector(p.fwd, -dist);
-  camLook.copy(p.root.position).addScaledVector(p.fwd, plane ? 6 : 3).addScaledVector(p.up, plane ? -2 : 0.5);
-  const k = first ? 1 : 1 - Math.exp(-dt * 4);
+  if (camSpin || camDrag) { _q.setFromAxisAngle(p.up, camSpin * dt * 1.6 + camDrag); camRef.applyQuaternion(_q); camDrag = 0; }
+  camRef.sub(tmp.copy(p.up).multiplyScalar(camRef.dot(p.up))).normalize();   // stay tangent as we travel
+  const dist = (plane ? 26 : 20) * camZoom, height = (plane ? 17 : 16) * camZoom;
+  camPos.copy(p.root.position).addScaledVector(p.up, height).addScaledVector(camRef, dist);
+  camLook.copy(p.root.position).addScaledVector(p.up, 1.5);
+  const k = first ? 1 : 1 - Math.exp(-dt * 5);
   camera.position.lerp(camPos, k);
   camUp.lerp(p.up, k).normalize();
   camera.up.copy(camUp);
@@ -539,12 +562,12 @@ function step(dt) {
 function updateLabels() {
   const w = innerWidth, h = innerHeight;
   for (const c of COUNTRIES) {
-    tmp.copy(c.dir).multiplyScalar(R + groundAt(c.dir) + 4.2);
+    tmp.copy(c.dir).multiplyScalar(R + groundAt(c.dir) + 7);
     tmp2.copy(camera.position).sub(tmp).normalize();
     const facing = tmp2.dot(c.dir), dist = camera.position.distanceTo(tmp);
     tmp.project(camera);
-    const vis = facing > 0.05 && tmp.z < 1 && dist < 60 && c !== current;
-    c.label.style.opacity = vis ? String(MathUtils.clamp((60 - dist) / 20, 0, 1)) : '0';
+    const vis = facing > 0.05 && tmp.z < 1 && dist < 130 && c !== current;
+    c.label.style.opacity = vis ? String(MathUtils.clamp((130 - dist) / 40, 0, 1)) : '0';
     c.label.style.transform = 'translate(-50%,-100%) translate(' + ((tmp.x * 0.5 + 0.5) * w) + 'px,' + ((-tmp.y * 0.5 + 0.5) * h) + 'px)';
   }
 }
@@ -560,6 +583,7 @@ addEventListener('resize', resize);
 resize();
 
 // test hook (harmless in production)
+addEventListener('keyup', (e) => { if (['q', 'e', 'arrowleft', 'arrowright'].includes(e.key.toLowerCase())) camSpin = 0; });
 window.__world = { player, travelTo, COUNTRIES, heightAt };
 
 function frame(now) {

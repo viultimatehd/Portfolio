@@ -24,7 +24,7 @@
   .chip{font:500 12px var(--mono);letter-spacing:.04em;padding:9px 12px;border-radius:8px;background:var(--panel);border:.5px solid var(--line);
     color:var(--text-2);backdrop-filter:blur(10px)}
   .chip b{color:var(--teal);font-weight:500}
-  button.chip{cursor:pointer;color:var(--text)}
+  button.chip{cursor:pointer;color:var(--text);touch-action:none;user-select:none}
   button.chip:hover{border-color:var(--teal)}
   #labels{position:fixed;inset:0;pointer-events:none;z-index:5;overflow:hidden}
   .label{position:absolute;left:0;top:0;font:500 12px var(--mono);padding:4px 9px;border-radius:99px;white-space:nowrap;
@@ -73,11 +73,13 @@
 <div class="hud">
   <span class="chip where" aria-live="polite"><b id="here">Home</b></span>
   <span class="chip" id="mode">On foot</span>
+  <button class="chip" id="rotL" type="button" aria-label="Rotate camera left (Q)">⟲</button>
+  <button class="chip" id="rotR" type="button" aria-label="Rotate camera right (E)">⟳</button>
   <button class="chip" id="btnMap" type="button" aria-haspopup="dialog">Map · M</button>
   <a class="chip" href="index.html">Exit</a>
 </div>
 
-<div id="hint">Tap or click anywhere to travel. Water becomes a boat, long hops become a plane.</div>
+<div id="hint">Tap or click to travel. Rotate the view with ⟲ ⟳, Q / E, right-drag or two fingers.</div>
 
 <aside id="card" aria-live="polite">
   <img id="cardImg" alt="" hidden />
@@ -103,6 +105,17 @@
 <div class="fallback"><div><p>3D view isn't available on this device.</p><a href="index.html#work">Go to projects</a></div></div>
 <noscript><style>#loader{display:none}</style><div class="fallback"><div><p>This 3D view needs JavaScript.</p><a href="index.html#work">Go to projects</a></div></div></noscript>
 
+<script>
+  // Show why loading failed instead of spinning forever.
+  (function(){
+    function fail(msg){var l=document.getElementById('loader');if(!l)return;var s=l.querySelector('span');
+      s.textContent='COULD NOT LOAD 3D VIEW';var d=document.createElement('p');d.style.cssText='max-width:80vw;font:12px monospace;color:#aeb2bc;text-align:center';
+      d.textContent=String(msg);l.appendChild(d);var a=document.createElement('a');a.href='index.html#work';a.textContent='Go to projects';a.style.cssText='color:#5de0c4;font-size:14px';l.appendChild(a);l.querySelector('.ring').style.display='none'}
+    window.addEventListener('error',function(e){fail((e.message||'error')+(e.filename?' @ '+e.filename:''))});
+    window.addEventListener('unhandledrejection',function(e){fail(e.reason)});
+    setTimeout(function(){var l=document.getElementById('loader');if(l&&!l.classList.contains('done'))fail('Timed out. Is assets/world/world.js next to world.html\'s assets folder, and are you using http://localhost (not file://)?')},10000);
+  })();
+</script>
 <script type="module" src="assets/world/world.js"></script>
 </body>
 </html>
