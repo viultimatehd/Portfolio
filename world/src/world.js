@@ -385,7 +385,7 @@ for (const c of COUNTRIES) {
   li.querySelector('.dot').style.background = c.color;
   li.querySelector('b').textContent = c.name; li.querySelector('small').textContent = c.tag;
   const a = li.querySelector('a'); a.href = c.href; a.textContent = 'Open page'; a.setAttribute('aria-label', 'Open ' + c.name + ' page'); c.listLink = a;
-  li.querySelector('button').addEventListener('click', () => { travelTo(c.dir); toggleMap(false); });
+  li.querySelector('button').addEventListener('click', () => selectProject(c));
   ui.mapList.appendChild(li);
 }
 // a page that isn't deployed yet shouldn't be a dead link: fall back to the projects list
@@ -678,64 +678,95 @@ const landCanvas = document.createElement('canvas'); landCanvas.width = 240; lan
   }
   lc.putImageData(img, 0, 0);
 }
-function sizeMini() { if (mini.width !== MW * miniDpr) { mini.width = MW * miniDpr; mini.height = MH * miniDpr; } }
-function drawMini() {
-  sizeMini();
-  const k = mini.clientWidth / MW;                      // CSS scale (smaller on phones)
-  mctx.setTransform(miniDpr * k, 0, 0, miniDpr * k, 0, 0);
-  mctx.imageSmoothingEnabled = true;
-  mctx.drawImage(landCanvas, 0, 0, MW, MH);
-  mctx.strokeStyle = 'rgba(160,180,200,.12)'; mctx.lineWidth = 0.5; mctx.beginPath();
-  for (let i = 1; i < 6; i++) { mctx.moveTo(i * MW / 6, 0); mctx.lineTo(i * MW / 6, MH); }
-  for (let j = 1; j < 3; j++) { mctx.moveTo(0, j * MH / 3); mctx.lineTo(MW, j * MH / 3); }
-  mctx.stroke();
+// One renderer for both the corner mini-map and the big map in the project dialog.
+function drawWorld(cv, cx, big, hover, selected) {
+  const css = cv.clientWidth; if (!css) return null;
+  const bw = Math.round(css * miniDpr);
+  if (cv.width !== bw) { cv.width = bw; cv.height = Math.round(bw / 2); }
+  const k = css / MW, dr = big ? 2.9 : 3.6, sc = big ? 0.72 : 1;
+  cx.setTransform(miniDpr * k, 0, 0, miniDpr * k, 0, 0);
+  cx.imageSmoothingEnabled = true;
+  cx.drawImage(landCanvas, 0, 0, MW, MH);
+  cx.strokeStyle = 'rgba(160,180,200,.12)'; cx.lineWidth = big ? 0.35 : 0.5; cx.beginPath();
+  for (let i = 1; i < 6; i++) { cx.moveTo(i * MW / 6, 0); cx.lineTo(i * MW / 6, MH); }
+  for (let j = 1; j < 3; j++) { cx.moveTo(0, j * MH / 3); cx.lineTo(MW, j * MH / 3); }
+  cx.stroke();
   const p = player;
   if (p.target) {                                        // route preview along the great circle
-    mctx.strokeStyle = '#5de0c4'; mctx.lineWidth = 1.2; mctx.setLineDash([3, 3]); mctx.beginPath();
+    cx.strokeStyle = '#5de0c4'; cx.lineWidth = big ? 0.8 : 1.2; cx.setLineDash([3, 3]); cx.beginPath();
     const ang = p.up.angleTo(p.target), ax = tmp.crossVectors(p.up, p.target).normalize(); let px = null;
     if (ax.lengthSq() > 0.5) for (let i = 0; i <= 40; i++) {
       const [x, y] = toXY(tmp2.copy(p.up).applyAxisAngle(ax, ang * i / 40));
-      if (px === null || Math.abs(x - px) > MW / 2) mctx.moveTo(x, y); else mctx.lineTo(x, y); px = x;
+      if (px === null || Math.abs(x - px) > MW / 2) cx.moveTo(x, y); else cx.lineTo(x, y); px = x;
     }
-    mctx.stroke(); mctx.setLineDash([]);
-    const [tx, ty] = toXY(p.target); mctx.beginPath(); mctx.arc(tx, ty, 4, 0, 7); mctx.stroke();
-  }
-  let hov = null, hovD = 1e9;
-  for (const c of COUNTRIES) {
-    const [x, y] = toXY(c.dir);
-    mctx.fillStyle = c.color; mctx.beginPath(); mctx.arc(x, y, c === current ? 5 : 3.6, 0, 7); mctx.fill();
-    mctx.strokeStyle = c === current ? '#fff' : 'rgba(7,8,11,.8)'; mctx.lineWidth = c === current ? 1.5 : 1; mctx.stroke();
-    c._mx = x; c._my = y;
-    if (miniHover) { const d = Math.hypot(x - miniHover.x / k, y - miniHover.y / k); if (d < 9 && d < hovD) { hov = c; hovD = d; } }
+    cx.stroke(); cx.setLineDash([]);
+    const [tx, ty] = toXY(p.target); cx.beginPath(); cx.arc(tx, ty, 4 * sc, 0, 7); cx.stroke();
   }
   // camera view cone + player heading, drawn as true compass bearings (no equirectangular skew near the poles)
   const north = tmp.set(0, 1, 0).addScaledVector(p.up, -p.up.y);
   const hasN = north.lengthSq() > 1e-6; if (hasN) north.normalize();
   const east = new Vector3().crossVectors(north, p.up);   // east = north × up
   const bearing = (v) => hasN ? Math.atan2(v.dot(east), v.dot(north)) : 0;
-  const [px0, py0] = toXY(p.up), look = tmp2.copy(camRef).negate(), cb = bearing(look);
-  mctx.fillStyle = 'rgba(93,224,196,.22)'; mctx.beginPath(); mctx.moveTo(px0, py0);
-  mctx.arc(px0, py0, 46, cb - Math.PI / 2 - 0.45, cb - Math.PI / 2 + 0.45); mctx.closePath(); mctx.fill();
-  mctx.fillStyle = 'rgba(244,245,247,.75)'; mctx.font = '600 9px JetBrains Mono, monospace'; mctx.textAlign = 'left'; mctx.fillText('N \u2191', 5, 11);
-  mctx.save(); mctx.translate(px0, py0); mctx.rotate(bearing(p.fwd)); mctx.fillStyle = '#fff'; mctx.strokeStyle = '#07080b'; mctx.lineWidth = 1;
-  mctx.beginPath(); mctx.moveTo(0, -6); mctx.lineTo(4.2, 4); mctx.lineTo(0, 1.8); mctx.lineTo(-4.2, 4); mctx.closePath(); mctx.fill(); mctx.stroke(); mctx.restore();
-  const lab = hov || (current ? current : null);
-  if (lab) {
-    mctx.font = '500 9.5px JetBrains Mono, monospace'; mctx.textAlign = 'center';
-    const w = mctx.measureText(lab.name).width + 10, cx = Math.max(w / 2 + 2, Math.min(MW - w / 2 - 2, lab._mx)), cy = lab._my > 22 ? lab._my - 10 : lab._my + 17;
-    mctx.fillStyle = 'rgba(7,8,11,.92)'; mctx.fillRect(cx - w / 2, cy - 9, w, 13);
-    mctx.fillStyle = '#f4f5f7'; mctx.fillText(lab.name, cx, cy + 1);
+  const [px0, py0] = toXY(p.up), cb = bearing(tmp2.copy(camRef).negate());
+  cx.fillStyle = 'rgba(93,224,196,.22)'; cx.beginPath(); cx.moveTo(px0, py0);
+  cx.arc(px0, py0, 46 * sc, cb - Math.PI / 2 - 0.45, cb - Math.PI / 2 + 0.45); cx.closePath(); cx.fill();
+  // projects
+  let hov = null, hovD = 1e9;
+  const hitR = big ? 7 : 9;
+  for (const c of COUNTRIES) {
+    const [x, y] = toXY(c.dir), on = c === current || c === selected;
+    c._mx = x; c._my = y;
+    cx.fillStyle = c.color; cx.beginPath(); cx.arc(x, y, on ? dr + 1.4 : dr, 0, 7); cx.fill();
+    cx.strokeStyle = on ? '#fff' : 'rgba(7,8,11,.8)'; cx.lineWidth = on ? 1.4 : 0.9; cx.stroke();
+    if (hover) { const d = Math.hypot(x - hover.x / k, y - hover.y / k); if (d < hitR && d < hovD) { hov = c; hovD = d; } }
   }
+  cx.fillStyle = 'rgba(244,245,247,.75)'; cx.font = '600 ' + (big ? 6 : 9) + 'px JetBrains Mono, monospace'; cx.textAlign = 'left'; cx.fillText('N \u2191', 5, big ? 9 : 11);
+  cx.save(); cx.translate(px0, py0); cx.scale(sc, sc); cx.rotate(bearing(p.fwd)); cx.fillStyle = '#fff'; cx.strokeStyle = '#07080b'; cx.lineWidth = 1;
+  cx.beginPath(); cx.moveTo(0, -6); cx.lineTo(4.2, 4); cx.lineTo(0, 1.8); cx.lineTo(-4.2, 4); cx.closePath(); cx.fill(); cx.stroke(); cx.restore();
+  // labels: every project on the big map; only hovered / current on the mini-map
+  const fs = big ? 6.2 : 9.5; cx.font = '500 ' + fs + 'px JetBrains Mono, monospace'; cx.textAlign = 'center';
+  for (const c of COUNTRIES) {
+    if (!(big || c === hov || c === current)) continue;
+    const w = cx.measureText(c.name).width + fs, lx = Math.max(w / 2 + 1, Math.min(MW - w / 2 - 1, c._mx));
+    const below = big ? c._my < MH - 14 : c._my <= 22, ly = below ? c._my + dr + fs + 1.5 : c._my - dr - 3.5;
+    cx.fillStyle = c === selected || c === hov ? 'rgba(7,8,11,.97)' : 'rgba(7,8,11,.82)'; cx.fillRect(lx - w / 2, ly - fs, w, fs + 3);
+    cx.fillStyle = '#f4f5f7'; cx.fillText(c.name, lx, ly + 0.5);
+  }
+  return hov;
 }
-mini.addEventListener('pointermove', (e) => { const r = mini.getBoundingClientRect(); miniHover = { x: e.clientX - r.left, y: e.clientY - r.top }; });
-mini.addEventListener('pointerleave', () => { miniHover = null; });
-mini.addEventListener('pointerdown', (e) => {          // click / tap the map to travel there
-  e.stopPropagation(); e.preventDefault();
-  const r = mini.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * MW, y = (e.clientY - r.top) / r.height * MH;
-  let hit = null, hd = 11;
-  for (const c of COUNTRIES) { const d = Math.hypot(c._mx - x, c._my - y); if (d < hd) { hd = d; hit = c; } }
-  travelTo(hit ? hit.dir : fromXY(x, y));
+function wireMap(cv, getHover, setHover, onClick) {
+  cv.addEventListener('pointermove', (e) => { const r = cv.getBoundingClientRect(); setHover({ x: e.clientX - r.left, y: e.clientY - r.top }); });
+  cv.addEventListener('pointerleave', () => setHover(null));
+  cv.addEventListener('pointerdown', (e) => {
+    e.stopPropagation(); e.preventDefault();
+    const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * MW, y = (e.clientY - r.top) / r.height * MH;
+    let hit = null, hd = cv === mini ? 11 : 8;
+    for (const c of COUNTRIES) { const d = Math.hypot(c._mx - x, c._my - y); if (d < hd) { hd = d; hit = c; } }
+    onClick(hit, x, y);
+  });
+}
+// corner mini-map: click / tap = travel there
+wireMap(mini, null, (h) => { miniHover = h; }, (c, x, y) => travelTo(c ? c.dir : fromXY(x, y)));
+
+// big interactive map in the project dialog: pick a project on the map, then travel or open its page
+const bigmap = $('#bigmap'), bctx = bigmap.getContext('2d'), mapInfo = $('#mapInfo');
+let bigHover = null, bigHov = null, selected = null;
+function selectProject(c) {
+  selected = c;
+  ui.mapList.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-pressed', String(COUNTRIES[i] === c)));
+  if (!c) { mapInfo.innerHTML = '<p class="hintline">Select a project on the map or in the list, or click open sea to travel there.</p>'; return; }
+  mapInfo.textContent = '';
+  const mk = (tag, cls, txt) => { const el = document.createElement(tag); if (cls) el.className = cls; if (txt) el.textContent = txt; return el; };
+  const body = mk('div'); body.append(mk('div', 'tag', c.tag), mk('h3', '', c.name), mk('p', '', c.blurb));
+  const row = mk('div', 'row'), go = mk('button', 'primary', 'Travel here'), pg = mk('a', 'ghost', 'Open page');
+  go.type = 'button'; go.addEventListener('click', () => { travelTo(c.dir); toggleMap(false); });
+  pg.href = c.href; row.append(go, pg); body.append(row); mapInfo.append(body);
+}
+wireMap(bigmap, null, (h) => { bigHover = h; }, (c, x, y) => {
+  if (c) selectProject(c);
+  else { travelTo(fromXY(x, y)); toggleMap(false); }
 });
+selectProject(null);
 
 // test hook (harmless in production)
 window.__world = { player, travelTo, COUNTRIES, heightAt };
@@ -745,7 +776,8 @@ function frame(now) {
   step(dt);
   renderer.render(scene, camera);
   updateLabels();
-  drawMini();
+  drawWorld(mini, mctx, false, miniHover, null);
+  if (ui.map.classList.contains('open')) { bigHov = drawWorld(bigmap, bctx, true, bigHover, selected); bigmap.style.cursor = bigHov ? 'pointer' : 'crosshair'; }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame((t) => { last = t; frame(t); });
