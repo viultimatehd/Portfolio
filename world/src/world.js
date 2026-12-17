@@ -341,7 +341,8 @@ const player = {
 // spawn a little way off the Home plaza, facing the gate
 {
   // returning from a case-study page (world.html#id) spawns beside that island
-  const hid = decodeURIComponent(location.hash.slice(1));
+  let hid = '';
+  try { hid = decodeURIComponent(location.hash.slice(1)).toLowerCase(); } catch (e) { /* malformed hash: use Home */ }
   const start = COUNTRIES.find((c) => c.id === hid) || COUNTRIES[0];
   const home = start.dir, t = anyTangent(home), a = start.size * 0.35;
   player.up.copy(home).multiplyScalar(Math.cos(a)).addScaledVector(t, -Math.sin(a)).normalize();
