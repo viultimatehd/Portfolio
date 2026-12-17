@@ -91,7 +91,8 @@
     #mode{display:none}
     #rotL{margin-left:auto}
     #hint{top:calc(env(safe-area-inset-top) + 62px);font-size:12px;padding:8px 12px;border-radius:12px}
-    #mini{display:none}
+    #mini{width:220px;height:110px;inset:auto auto calc(env(safe-area-inset-bottom) + 10px) 10px}
+    body.card-open #mini,body:has(#controls.open) #mini{display:none}
     #controls{bottom:calc(env(safe-area-inset-bottom) + 10px);max-height:60vh;overflow:auto}
     .skip2{display:block;margin-top:10px;color:var(--teal);font-size:13px;padding:8px 0}
     #card{bottom:calc(env(safe-area-inset-bottom) + 10px);width:calc(100vw - 20px);padding:10px 12px;gap:8px;align-items:flex-start;flex-wrap:wrap}

@@ -404,6 +404,7 @@ let current = null;
 function showCard(c) {
   if (c === current) return;
   current = c;
+  document.body.classList.toggle('card-open', !!c);
   if (!c) { ui.card.classList.remove('show'); return; }
   ui.cardTag.textContent = c.tag; ui.cardTitle.textContent = c.name; ui.cardBlurb.textContent = c.blurb;
   ui.cardGo.hidden = !c.href;
