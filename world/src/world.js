@@ -19,8 +19,10 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 // Style variant: world.html?style=holo renders the whole world as a neon holographic wireframe (bloom: ?bloom=0 turns it off).
 const QS = new URLSearchParams(location.search);
 const HOLO = QS.get('style') === 'holo';
-const BLOOM = HOLO && QS.get('bloom') !== '0';
+const MIX = QS.get('style') === 'mix';   // ?style=mix: soft diorama islands with neon Tron accents
+const BLOOM = (HOLO || MIX) && QS.get('bloom') !== '0';
 if (HOLO) document.body.classList.add('holo');
+if (MIX) document.body.classList.add('mix');
 const TEAL = new Color('#5de0c4'), VIOLET = new Color('#9a92ef');
 
 // ---------------------------------------------------------------- data
@@ -133,13 +135,13 @@ try {
 }
 canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); document.body.classList.add('no-webgl'); });
 canvas.addEventListener('webglcontextrestored', () => document.body.classList.remove('no-webgl'));
-renderer.setPixelRatio(Math.min(devicePixelRatio, HOLO ? (innerWidth < 700 ? 1.25 : 1.5) : 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, HOLO || MIX ? (innerWidth < 700 ? 1.25 : 1.5) : 2));
 renderer.outputColorSpace = SRGBColorSpace;
 renderer.toneMapping = HOLO ? NoToneMapping : ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 
 const scene = new Scene();
-scene.background = new Color(HOLO ? '#01060a' : '#07080b');
+scene.background = new Color(HOLO ? '#01060a' : MIX ? '#050b14' : '#07080b');
 const camera = new PerspectiveCamera(50, 1, 0.1, 1200);
 
 // Holo look for any mesh tree: near-black fill plus neon edge lines in the mesh's own hue (values >1 so bloom picks them up).
@@ -147,6 +149,15 @@ function holoify(root) {
   const meshes = [];
   root.traverse((n) => { if (n.isMesh && !n.userData.holo && !(n.material && n.material.wireframe)) meshes.push(n); });
   for (const m of meshes) {
+    if (MIX) {   // keep the solid model, just trace its edges in a soft neon
+      const hsl = {}, neon = (m.material.color ? m.material.color.clone() : TEAL.clone());
+      neon.getHSL(hsl); neon.setHSL(hsl.h, 0.85, 0.7);
+      let eg = new EdgesGeometry(m.geometry, 25);
+      if (eg.attributes.position.count > 800) eg = new EdgesGeometry(m.geometry, 70);
+      const edges = new LineSegments(eg, new LineBasicMaterial({ color: neon, transparent: true, opacity: 0.55 }));
+      edges.userData.holo = true; m.userData.holo = true; m.add(edges);
+      continue;
+    }
     const old = m.material, hsl = {};
     const neon = (old.color ? old.color.clone() : TEAL.clone());
     neon.getHSL(hsl); neon.setHSL(hsl.h, 0.9, 0.62).multiplyScalar(1.7);
@@ -163,9 +174,9 @@ function holoify(root) {
   return root;
 }
 
-scene.add(new HemisphereLight('#bfeee4', '#2a2350', 1.1));
+scene.add(new HemisphereLight('#bfeee4', MIX ? '#3a3a78' : '#2a2350', MIX ? 1.35 : 1.1));
 scene.add(new AmbientLight('#ffffff', 0.15));
-const sun = new DirectionalLight('#fff3e0', 2.2);
+const sun = new DirectionalLight('#fff3e0', MIX ? 1.8 : 2.2);
 scene.add(sun, sun.target);
 
 // stars
@@ -183,8 +194,8 @@ scene.add(sun, sun.target);
 {
   const geo = new IcosahedronGeometry(1, 60);
   const pos = geo.attributes.position, col = [], d = new Vector3(), c = new Color();
-  const sand = new Color('#e6d3a3'), grass = new Color('#3fae8c'), grass2 = new Color('#2d8a7a'),
-        rock = new Color('#6f6a8f'), floor = new Color('#1b3550');
+  const sand = new Color(MIX ? '#f2e2b4' : '#e6d3a3'), grass = new Color(MIX ? '#5cd0a2' : '#3fae8c'), grass2 = new Color(MIX ? '#3fb59c' : '#2d8a7a'),
+        rock = new Color(MIX ? '#8d86bf' : '#6f6a8f'), floor = new Color(MIX ? '#12405c' : '#1b3550');
   const hCache = new Map();   // the geometry is non-indexed, so each vertex appears ~6 times: compute its height once
   for (let i = 0; i < pos.count; i++) {
     d.fromBufferAttribute(pos, i).normalize();
@@ -224,15 +235,44 @@ scene.add(sun, sun.target);
           gl_FragColor = vec4(col, 1.0);
         }` })));
   } else
-  scene.add(new Mesh(geo, new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 })));
+  {
+    const landMat = new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 });
+    if (MIX) {
+      // soft solid islands + a glowing neon coastline and faint circuit-style facet edges
+      const bary = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) bary[i * 3 + (i % 3)] = 1;
+      geo.setAttribute('aBary', new BufferAttribute(bary, 3));
+      landMat.onBeforeCompile = (s) => {
+        s.vertexShader = 'attribute vec3 aBary; varying vec3 vB; varying float vH;\n' + s.vertexShader.replace('#include <begin_vertex>',
+          `#include <begin_vertex>\n vB = aBary; vH = length(position) - ${R.toFixed(1)};`);
+        s.fragmentShader = 'varying vec3 vB; varying float vH;\n' + s.fragmentShader.replace('#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+           float eMin = min(min(vB.x, vB.y), vB.z), eW = fwidth(eMin) * 1.3;
+           float facet = (1.0 - smoothstep(0.0, eW, eMin)) * smoothstep(-0.2, 0.3, vH);
+           float coast = 1.0 - smoothstep(0.0, 0.22, abs(vH - 0.12) * 1.4);
+           totalEmissiveRadiance += vec3(0.1, 0.9, 0.75) * (coast * 1.0) + vec3(0.1, 0.5, 0.45) * facet * 0.16;`);
+      };
+    }
+    scene.add(new Mesh(geo, landMat));
+  }
 }
 
 // sea: translucent sphere with a gentle swell in the vertex shader
 const seaUniforms = { uTime: { value: 0 } };
 {
-  const mat = new MeshStandardMaterial({ color: '#1e8fa3', transparent: true, opacity: 0.78, roughness: 0.35, metalness: 0.1, flatShading: true });
+  const mat = new MeshStandardMaterial({ color: MIX ? '#0c5a7c' : '#1e8fa3', transparent: true, opacity: MIX ? 0.9 : 0.78, roughness: 0.35, metalness: 0.1, flatShading: true });
   mat.onBeforeCompile = (s) => {
     s.uniforms.uTime = seaUniforms.uTime;
+    if (MIX) {   // faint neon grid on the water, with a slow scan sweep
+      s.vertexShader = s.vertexShader.replace('void main() {', 'varying vec3 vD;\nvoid main() {').replace('#include <begin_vertex>', '#include <begin_vertex>\n vD = normalize(position);');
+      s.fragmentShader = 'varying vec3 vD; uniform float uTime;\n' + s.fragmentShader.replace('#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+         vec2 ll = vec2(atan(vD.z, vD.x + 1e-5) * 11.459, asin(clamp(vD.y, -1.0, 1.0)) * 22.918);
+         vec2 f = min(fwidth(ll), vec2(0.2)); vec2 gg = abs(fract(ll - 0.5) - 0.5) / f;
+         float grid = (1.0 - min(min(gg.x, gg.y), 1.0)) * (1.0 - pow(abs(vD.y), 10.0));
+         float scan = smoothstep(0.97, 1.0, sin(vD.y * 30.0 - uTime * 0.9) * 0.5 + 0.5);
+         totalEmissiveRadiance += vec3(0.05, 0.55, 0.7) * grid * 0.15 + vec3(0.2, 0.5, 0.9) * scan * 0.07;`);
+    }
     s.vertexShader = 'uniform float uTime;\n' + s.vertexShader.replace('#include <begin_vertex>',
       `#include <begin_vertex>
        float sw = sin(position.x*0.9 + uTime*1.3) * cos(position.z*0.8 + uTime) * 0.06;
@@ -261,7 +301,7 @@ scene.add(new Mesh(new SphereGeometry(R * 1.32, 48, 48), new ShaderMaterial({
     void main(){ vec4 mv = modelViewMatrix*vec4(position,1.); vN = normalize(normalMatrix*normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }`,
   fragmentShader: `varying vec3 vN; varying vec3 vV;
     void main(){ float f = pow(1.0 - abs(dot(vN, vV)), 3.0); vec3 c = mix(vec3(0.36,0.88,0.77), vec3(0.6,0.57,0.94), f);
-      gl_FragColor = vec4(c, f*${HOLO ? '0.3' : '0.55'}); }`,
+      gl_FragColor = vec4(c, f*${HOLO ? '0.3' : MIX ? '0.4' : '0.55'}); }`,
 })));
 
 // helper: place an object on the surface at direction d, facing along tangent f
@@ -340,7 +380,7 @@ function loadLandmark(c, holder) {
         else if (nm.startsWith('rock_')) fns.push((t) => { n.rotation.z = rz + Math.sin(t * 0.9) * 0.8; });
         if (nm.startsWith('wire_') && n.isMesh) n.material = new MeshBasicMaterial({ color: '#5de0c4', wireframe: true, transparent: true, opacity: 0.9 });
       });
-      if (HOLO) holoify(gltf.scene);
+      if (HOLO || MIX) holoify(gltf.scene);
       holder.add(gltf.scene); resolve();
     }, undefined, () => { // fallback if a model is missing: a simple glowing ring
       holder.add(new Mesh(new TorusGeometry(1.5, 0.16, 8, 28), new MeshStandardMaterial({ color: c.color, emissive: c.color, emissiveIntensity: 1.2 })));
@@ -361,6 +401,10 @@ for (const c of COUNTRIES) {
   const beam = new Mesh(new CylinderGeometry(c.hero ? 0.2 : 0.08, c.hero ? 0.2 : 0.08, c.hero ? 70 : 22, 6, 1, true), new MeshBasicMaterial({ color: col, transparent: true, opacity: 0.35, blending: AdditiveBlending, depthWrite: false }));
   beam.position.y = c.hero ? 36 : 12;
   g.add(plinth, ring, beam);
+  if (MIX) {   // neon rim around the plinth
+    const rim = new Mesh(new TorusGeometry(c.hero ? 6.8 : 4.6, 0.07, 6, 8), new MeshBasicMaterial({ color: col.clone().multiplyScalar(2.4) }));
+    rim.rotation.x = Math.PI / 2; rim.position.y = 0.27; g.add(rim);
+  }
   g.scale.setScalar(VS * 1.2);
   g.position.copy(c.dir).multiplyScalar(base);
   orient(g, c.dir, anyTangent(c.dir));
@@ -412,7 +456,7 @@ const player = {
   target: null,            // unit direction the player is travelling to
   goal: null,              // country to announce on arrival (map shortcut)
   root: new Group(),
-  models: HOLO ? { walk: holoify(makeWalker()), boat: holoify(makeBoat()), plane: holoify(makePlane()) } : { walk: makeWalker(), boat: makeBoat(), plane: makePlane() },
+  models: HOLO || MIX ? { walk: holoify(makeWalker()), boat: holoify(makeBoat()), plane: holoify(makePlane()) } : { walk: makeWalker(), boat: makeBoat(), plane: makePlane() },
 };
 let freshStart = false;
 // spawn a little way off the Home plaza, facing the gate
@@ -758,7 +802,7 @@ if (BLOOM) {
   composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(scene, camera));
   const half = new Vector2(Math.ceil(innerWidth / 2), Math.ceil(innerHeight / 2));   // bloom runs at half resolution: cheap on phones
-  composer.addPass(new UnrealBloomPass(half, 0.55, 0.45, 0.85));
+  composer.addPass(new UnrealBloomPass(half, MIX ? 0.4 : 0.55, 0.4, 0.9));
   composer.addPass(new OutputPass());
 }
 function resize() {
