@@ -7,7 +7,7 @@ import {
   CapsuleGeometry, BufferGeometry, Float32BufferAttribute,
   MeshStandardMaterial, MeshBasicMaterial, ShaderMaterial, PointsMaterial,
   Mesh, InstancedMesh, Points, HemisphereLight, DirectionalLight, AmbientLight,
-  BackSide, AdditiveBlending, Raycaster, Vector2, RingGeometry, DoubleSide, SRGBColorSpace, ACESFilmicToneMapping, MathUtils,
+  BackSide, AdditiveBlending, Raycaster, Vector2, Sphere, RingGeometry, DoubleSide, SRGBColorSpace, ACESFilmicToneMapping, MathUtils,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
@@ -19,7 +19,7 @@ const COUNTRIES = [
     color: '#5de0c4', size: 0.30, cta: 'About Ben' },
   { id: 'e1game', name: 'E1 Game', tag: 'SIMULATION · GAME', href: 'project.html',
     blurb: 'Sole game designer · progression, customisation, HUD and game feel · Unreal Engine 5',
-    img: 'https://img.youtube.com/vi/-potR7VruYc/hqdefault.jpg', color: '#5de0c4', size: 0.30 },
+    color: '#5de0c4', size: 0.30 },
   { id: 'shatterfall', name: 'Shatterfall', tag: 'GAME DESIGN · ENCOUNTERS', href: 'shatterfall.html',
     blurb: 'Co-op survival game · difficulty scaling, item balancing, encounter pacing & playtesting',
     img: 'assets/web/shatterfall-maptiles.jpg', color: '#9a92ef', size: 0.27 },
@@ -29,7 +29,7 @@ const COUNTRIES = [
   { id: 'helmsman', name: 'Helmsman Simulator', tag: 'SPATIAL · VR', href: 'helmsman.html',
     blurb: "Lead designer & producer · ship's bridge VR · built for Royal Navy training",
     img: 'assets/web/helmsman-poster.jpg', color: '#9a92ef', size: 0.28 },
-  { id: 'openworld', name: 'Semi-Open-World Prototype', tag: 'UNREAL · LEVEL DESIGN', href: 'openworld.html',
+  { id: 'openworld', name: 'Semi-Open-World Prototype', tag: 'UNREAL · PROTOTYPE', href: 'openworld.html', verify: true,
     blurb: 'Personal project · GDD and 2D level docs to a playable 3D world in Unreal, with working enemy AI',
     img: 'assets/web/openworld-action-1.jpg', color: '#5de0c4', size: 0.31 },
   { id: 'mocap', name: 'Mocap → AR', tag: 'MOCAP · AR', href: 'mocap.html',
@@ -37,7 +37,7 @@ const COUNTRIES = [
     img: 'assets/web/mocap-studio-1-poster.jpg', color: '#9a92ef', size: 0.25 },
   { id: 'archviz', name: 'AR in the Built Environment', tag: 'AR · BUILT ENVIRONMENT', href: 'archviz.html',
     blurb: 'Geolocated AR viewer for assessing planned buildings on-site',
-    img: 'https://img.youtube.com/vi/qU6kh3WD3HM/hqdefault.jpg', color: '#5de0c4', size: 0.25 },
+    color: '#5de0c4', size: 0.25 },
 ];
 
 const R = 48;              // planet radius (sea level): bigger = flatter underfoot
@@ -104,6 +104,8 @@ try {
   document.body.classList.add('no-webgl');
   throw e;
 }
+canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); document.body.classList.add('no-webgl'); });
+canvas.addEventListener('webglcontextrestored', () => document.body.classList.remove('no-webgl'));
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.outputColorSpace = SRGBColorSpace;
 renderer.toneMapping = ACESFilmicToneMapping;
@@ -129,16 +131,17 @@ scene.add(sun, sun.target);
   scene.add(new Points(g, new PointsMaterial({ color: '#cfd6ff', size: 1.6, sizeAttenuation: true })));
 }
 
-let landMesh, seaMesh;
 // land: displaced icosphere, flat shaded, coloured by height
 {
-  const geo = new IcosahedronGeometry(1, 72);
+  const geo = new IcosahedronGeometry(1, 60);
   const pos = geo.attributes.position, col = [], d = new Vector3(), c = new Color();
   const sand = new Color('#e6d3a3'), grass = new Color('#3fae8c'), grass2 = new Color('#2d8a7a'),
         rock = new Color('#6f6a8f'), floor = new Color('#1b3550');
+  const hCache = new Map();   // the geometry is non-indexed, so each vertex appears ~6 times: compute its height once
   for (let i = 0; i < pos.count; i++) {
     d.fromBufferAttribute(pos, i).normalize();
-    const h = heightAt(d);
+    const key = ((d.x * 1e5) | 0) + ',' + ((d.y * 1e5) | 0) + ',' + ((d.z * 1e5) | 0);
+    let h = hCache.get(key); if (h === undefined) { h = heightAt(d); hCache.set(key, h); }
     pos.setXYZ(i, d.x * (R + h), d.y * (R + h), d.z * (R + h));
   }
   // colour per face (average height) for a clean low-poly look
@@ -154,8 +157,7 @@ let landMesh, seaMesh;
   }
   geo.setAttribute('color', new Float32BufferAttribute(col, 3));
   geo.computeVertexNormals();
-  landMesh = new Mesh(geo, new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 }));
-  scene.add(landMesh);
+  scene.add(new Mesh(geo, new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 })));
 }
 
 // sea: translucent sphere with a gentle swell in the vertex shader
@@ -169,8 +171,7 @@ const seaUniforms = { uTime: { value: 0 } };
        float sw = sin(position.x*0.9 + uTime*1.3) * cos(position.z*0.8 + uTime) * 0.06;
        transformed += normalize(position) * sw;`);
   };
-  seaMesh = new Mesh(new IcosahedronGeometry(R, 40), mat);
-  scene.add(seaMesh);
+  scene.add(new Mesh(new IcosahedronGeometry(R, 40), mat));
 }
 
 // atmosphere glow
@@ -205,7 +206,7 @@ function anyTangent(up) {
   const trunks = new InstancedMesh(trunkGeo, new MeshStandardMaterial({ color: '#6b4a3a', flatShading: true }), 900);
   const rocks = new InstancedMesh(rockGeo, new MeshStandardMaterial({ color: '#7d78a3', flatShading: true }), 260);
   const o = new Object3D(); let nt = 0, nr = 0, tries = 0;
-  while ((nt < 900 || nr < 260) && tries++ < 120000) {
+  while ((nt < 900 || nr < 260) && tries++ < 50000) {
     const d = new Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
     const h = heightAt(d); if (h < 0.4) continue;
     const c = countryNear(d); if (c && Math.acos(d.dot(c.dir)) < c.size * 0.42) continue; // keep plaza clear
@@ -219,21 +220,23 @@ function anyTangent(up) {
   scene.add(trees, trunks, rocks);
 }
 
-// clouds
+// clouds: one InstancedMesh (single draw call); the parent Group drifts slowly
 const clouds = new Group();
 {
   const mat = new MeshStandardMaterial({ color: '#e9ecff', flatShading: true, roughness: 1, transparent: true, opacity: 0.92 });
-  const g = new IcosahedronGeometry(1, 0);
-  for (let i = 0; i < 28; i++) {
-    const c = new Group(), d = new Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
-    for (let k = 0; k < 3 + (i % 3); k++) {
-      const m = new Mesh(g, mat); m.position.set((k - 1.5) * 1.1, Math.random() * 0.4, Math.random() * 0.8);
-      const s = 1.2 + Math.random() * 1.2; m.scale.set(s, s * 0.7, s); c.add(m);
+  const NC = 28, puffs3 = []; for (let i = 0; i < NC; i++) puffs3.push(3 + (i % 3));
+  const total = puffs3.reduce((x, y) => x + y, 0), inst = new InstancedMesh(new IcosahedronGeometry(1, 0), mat, total);
+  const o = new Object3D(), cg = new Object3D(); let n = 0;
+  for (let i = 0; i < NC; i++) {
+    const d = new Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
+    cg.position.copy(d).multiplyScalar(R + 30 + Math.random() * 4); orient(cg, d, anyTangent(d)); cg.updateMatrix();
+    for (let k = 0; k < puffs3[i]; k++) {
+      o.position.set((k - 1.5) * 1.1, Math.random() * 0.4, Math.random() * 0.8);
+      const sc = 1.2 + Math.random() * 1.2; o.scale.set(sc, sc * 0.7, sc); o.rotation.set(0, 0, 0); o.updateMatrix();
+      inst.setMatrixAt(n++, new Matrix4().multiplyMatrices(cg.matrix, o.matrix));
     }
-    c.position.copy(d).multiplyScalar(R + 30 + Math.random() * 4); orient(c, d, anyTangent(d));
-    clouds.add(c);
   }
-  scene.add(clouds);
+  clouds.add(inst); scene.add(clouds);
 }
 
 
@@ -378,9 +381,14 @@ for (const c of COUNTRIES) {
   li.innerHTML = '<button type="button"><span class="dot"></span><span><b></b><small></small></span></button><a></a>';
   li.querySelector('.dot').style.background = c.color;
   li.querySelector('b').textContent = c.name; li.querySelector('small').textContent = c.tag;
-  const a = li.querySelector('a'); a.href = c.href; a.textContent = 'Open page'; a.setAttribute('aria-label', 'Open ' + c.name + ' page');
+  const a = li.querySelector('a'); a.href = c.href; a.textContent = 'Open page'; a.setAttribute('aria-label', 'Open ' + c.name + ' page'); c.listLink = a;
   li.querySelector('button').addEventListener('click', () => { travelTo(c.dir); toggleMap(false); });
   ui.mapList.appendChild(li);
+}
+// a page that isn't deployed yet shouldn't be a dead link: fall back to the projects list
+for (const c of COUNTRIES) if (c.verify) {
+  const dead = () => { c.href = 'index.html#work'; if (c.listLink) c.listLink.href = c.href; };
+  fetch(c.href, { method: 'HEAD' }).then((r) => { if (!r.ok) dead(); }).catch(dead);
 }
 let current = null;
 function showCard(c) {
@@ -393,25 +401,35 @@ function showCard(c) {
   ui.card.classList.add('show');
 }
 ui.cardImg.addEventListener('error', () => { ui.cardImg.hidden = true; });
+let mapOpener = null;
 function toggleMap(open = !ui.map.classList.contains('open')) {
+  if (open === ui.map.classList.contains('open')) return;
   ui.map.classList.toggle('open', open);
   ui.map.setAttribute('aria-hidden', String(!open));
-  if (open) ui.mapList.querySelector('button').focus();
+  if (open) { mapOpener = document.activeElement; keys.clear(); ui.mapList.querySelector('button').focus(); }
+  else if (mapOpener && mapOpener.focus) { mapOpener.focus(); mapOpener = null; }
+}
+function trapFocus(e) {
+  if (e.key !== 'Tab') return;
+  const f = [...ui.map.querySelectorAll('button,a[href]')]; if (!f.length) return;
+  const first = f[0], last = f[f.length - 1];
+  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  else if (!ui.map.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
 }
 $('#btnMap').addEventListener('click', () => toggleMap());
 $('#btnHelp').addEventListener('click', (e) => { const o = $('#controls').classList.toggle('open'); e.currentTarget.setAttribute('aria-expanded', String(o)); });
 $('#mapClose').addEventListener('click', () => toggleMap(false));
 
 // ---------------------------------------------------------------- click / tap to move
-const ray = new Raycaster(), ndc = new Vector2();
-const FLY_ANGLE = 0.55; // radians (~11 world units): beyond this over water, take a plane
+const FLY_ANGLE = 0.55; // radians (~26 units): beyond this over water, take a plane
+const ray = new Raycaster(), ndc = new Vector2(), pickSphere = new Sphere(new Vector3(), R + 0.8), hitV = new Vector3();
 
 function pickSurface(e) {
   const r = canvas.getBoundingClientRect();
   ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(ndc, camera);
-  const hit = ray.intersectObjects([landMesh, seaMesh], false)[0];
-  return hit ? hit.point.clone().normalize() : null;
+  return ray.ray.intersectSphere(pickSphere, hitV) ? hitV.clone().normalize() : null;   // analytic, no mesh raycast
 }
 
 // Does the straight great-circle route cross open water?
@@ -448,15 +466,18 @@ function toggleFly() {
   setMode(player.mode === 'plane' ? (groundAt(player.up) > 0.02 ? 'walk' : 'boat') : 'plane');
 }
 const pts = new Map();   // active pointers
-let down = null, rotating = false, lastMidX = 0;
+let down = null, rotating = false, lastMidX = 0, pendingTap = null;
 const midX = () => { let t = 0; pts.forEach((v) => (t += v.x)); return t / pts.size; };
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 canvas.addEventListener('pointerdown', (e) => {
   pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
   canvas.setPointerCapture(e.pointerId);
-  if (e.button !== 0 || pts.size > 1) { rotating = true; down = null; lastMidX = midX(); return; }  // right/middle drag or two fingers = rotate
+  if (e.button !== 0 || pts.size > 1) { rotating = true; down = null; clearTimeout(pendingTap); lastMidX = midX(); return; }  // right/middle drag or two fingers = rotate
   down = e.pointerId;
-  const d = pickSurface(e); if (d) travelTo(d);
+  if (e.pointerType === 'touch') {                 // wait a beat: a second finger means rotate, not travel
+    const ev = { clientX: e.clientX, clientY: e.clientY };
+    clearTimeout(pendingTap); pendingTap = setTimeout(() => { if (!rotating) { const d = pickSurface(ev); if (d) travelTo(d); } }, 90);
+  } else { const d = pickSurface(e); if (d) travelTo(d); }
 });
 canvas.addEventListener('pointermove', (e) => {
   if (!pts.has(e.pointerId)) return;
@@ -473,24 +494,32 @@ for (const [id, dir] of [['#rotL', -1], ['#rotR', 1]]) {
   const b = $(id), stop = () => { camSpin = 0; };
   b.addEventListener('pointerdown', (e) => { e.preventDefault(); camSpin = dir; });
   ['pointerup', 'pointerleave', 'pointercancel'].forEach((n) => b.addEventListener(n, stop));
+  b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); camDrag += dir * 0.35; } });   // keyboard users: one step per press
 }
 
 addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
-  if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) { keys.add(k); e.preventDefault(); }
+  if (e.ctrlKey || e.metaKey || e.altKey) { keys.clear(); camSpin = 0; return; }       // leave browser shortcuts alone
+  if (k === 'escape') { toggleMap(false); return; }
+  if (ui.map.classList.contains('open')) { trapFocus(e); return; }
+  const t = e.target, onControl = t && t.closest && t.closest('button,a,input,select,textarea');
+  if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) { if (onControl && k.startsWith('arrow')) return; keys.add(k); e.preventDefault(); }
   else if (k === 'q') camSpin = -1;
   else if (k === 'e') camSpin = 1;
-  else if (k === 'f' || k === ' ') { e.preventDefault(); if (!e.repeat) toggleFly(); }
+  else if (k === 'f' || (k === ' ' && !onControl)) { e.preventDefault(); if (!e.repeat) toggleFly(); }
   else if (k === 'm') toggleMap();
-  else if (k === 'escape') toggleMap(false);
-  else if (k === 'enter' && current && document.activeElement === document.body) location.href = current.href;
+  else if (k === 'enter' && current && !onControl) location.href = current.href;
 });
+addEventListener('keyup', (e) => { const k = e.key.toLowerCase(); keys.delete(k); if (k === 'q' || k === 'e') camSpin = 0; if (k === 'meta' || k === 'control') { keys.clear(); camSpin = 0; } });
+addEventListener('blur', () => { keys.clear(); camSpin = 0; });
 
 // ---------------------------------------------------------------- loop
 const tmp = new Vector3(), tmp2 = new Vector3(), camPos = new Vector3(), camLook = new Vector3();
 let first = true, last = performance.now(), time = 0;
 const camUp = new Vector3(0, 1, 0);
-const camRef = player.fwd.clone().negate();   // unit tangent pointing from player towards camera
+// start looking North: camera sits south of the player (camRef points from player towards the camera)
+const camRef = new Vector3(0, 1, 0).addScaledVector(player.up, -player.up.y).normalize().negate();
+player.fwd.copy(camRef).negate();
 let camSpin = 0, camDrag = 0, camZoom = 1;
 
 function step(dt) {
@@ -505,7 +534,7 @@ function step(dt) {
   if (kx || ky) {
     // keyboard: move relative to the camera view
     p.target = null; marker.visible = false;
-    const right = tmp.crossVectors(camRef, p.up);                 // screen-right = forward × up, forward = -camRef
+    const right = tmp.crossVectors(p.up, camRef);                 // screen-right = forward × up with forward = -camRef, i.e. up × camRef
     tmp2.copy(camRef).multiplyScalar(-ky).addScaledVector(right, kx).normalize();
     const side = tmp.crossVectors(p.up, p.fwd).dot(tmp2), ahead = p.fwd.dot(tmp2);
     turn = ahead < -0.2 ? (side >= 0 ? 1 : -1) : MathUtils.clamp(side * 4, -1, 1);
@@ -514,7 +543,8 @@ function step(dt) {
     const dist = p.up.angleTo(p.target) * R;
     // desired heading: tangent at p.up pointing to target
     tmp.copy(p.target).sub(tmp2.copy(p.up).multiplyScalar(p.target.dot(p.up)));
-    if (tmp.lengthSq() > 1e-10) {
+    if (tmp.lengthSq() < 1e-6) tmp.copy(p.fwd);            // target straight behind (antipode): just carry on ahead
+    {
       tmp.normalize();
       const side = tmp2.crossVectors(p.up, p.fwd).dot(tmp);      // >0 → target on left
       const ahead = p.fwd.dot(tmp);
@@ -522,11 +552,8 @@ function step(dt) {
       thr = MathUtils.clamp(ahead * 1.5 + 0.35, 0.15, 1) * smooth(0.5, 5, dist);
       if (p.mode === 'plane') thr = 1;
     }
-    const arrive = p.mode === 'plane' ? 4 : 0.8;
-    if (dist < arrive) {
-      p.target = null; marker.visible = false;
-      if (p.mode === 'plane') setMode(groundAt(p.up) > 0.02 ? 'walk' : 'boat');
-    }
+    if (p.mode === 'plane' && dist < 24) setMode(groundAt(p.up) > 0.02 ? 'walk' : 'boat');   // a plane can't turn tightly enough to hit a close target: land and finish on foot / by boat
+    if (dist < 0.8) { p.target = null; marker.visible = false; }
   }
 
   // turning (planes bank, others pivot faster)
@@ -635,8 +662,8 @@ resize();
 const mini = $('#mini'), mctx = mini.getContext('2d');
 const MW = 300, MH = 150, miniDpr = Math.min(devicePixelRatio, 2);
 let miniHover = null;
-const toXY = (d) => [(Math.atan2(d.z, d.x) / Math.PI + 1) / 2 * MW, (0.5 - Math.asin(MathUtils.clamp(d.y, -1, 1)) / Math.PI) * MH];
-const fromXY = (x, y) => { const lon = (x / MW * 2 - 1) * Math.PI, lat = (0.5 - y / MH) * Math.PI; return new Vector3(Math.cos(lat) * Math.cos(lon), Math.sin(lat), Math.cos(lat) * Math.sin(lon)); };
+const toXY = (d) => [(Math.atan2(-d.z, d.x) / Math.PI + 1) / 2 * MW, (0.5 - Math.asin(MathUtils.clamp(d.y, -1, 1)) / Math.PI) * MH];
+const fromXY = (x, y) => { const lon = (x / MW * 2 - 1) * Math.PI, lat = (0.5 - y / MH) * Math.PI; return new Vector3(Math.cos(lat) * Math.cos(lon), Math.sin(lat), -Math.cos(lat) * Math.sin(lon)); };
 // land mask, sampled once from the same height function the globe uses
 const landCanvas = document.createElement('canvas'); landCanvas.width = 240; landCanvas.height = 120;
 {
@@ -678,10 +705,16 @@ function drawMini() {
     c._mx = x; c._my = y;
     if (miniHover) { const d = Math.hypot(x - miniHover.x / k, y - miniHover.y / k); if (d < 9 && d < hovD) { hov = c; hovD = d; } }
   }
-  // player marker, pointing along its heading
-  const [x1, y1] = toXY(p.up), [x2, y2] = toXY(tmp.copy(p.up).addScaledVector(p.fwd, 0.04).normalize());
-  let dx = x2 - x1; if (dx > MW / 2) dx -= MW; else if (dx < -MW / 2) dx += MW;
-  mctx.save(); mctx.translate(x1, y1); mctx.rotate(Math.atan2(dx, -(y2 - y1))); mctx.fillStyle = '#fff'; mctx.strokeStyle = '#07080b'; mctx.lineWidth = 1;
+  // camera view cone + player heading, drawn as true compass bearings (no equirectangular skew near the poles)
+  const north = tmp.set(0, 1, 0).addScaledVector(p.up, -p.up.y);
+  const hasN = north.lengthSq() > 1e-6; if (hasN) north.normalize();
+  const east = new Vector3().crossVectors(north, p.up);   // east = north × up
+  const bearing = (v) => hasN ? Math.atan2(v.dot(east), v.dot(north)) : 0;
+  const [px0, py0] = toXY(p.up), look = tmp2.copy(camRef).negate(), cb = bearing(look);
+  mctx.fillStyle = 'rgba(93,224,196,.22)'; mctx.beginPath(); mctx.moveTo(px0, py0);
+  mctx.arc(px0, py0, 46, cb - Math.PI / 2 - 0.45, cb - Math.PI / 2 + 0.45); mctx.closePath(); mctx.fill();
+  mctx.fillStyle = 'rgba(244,245,247,.75)'; mctx.font = '600 9px JetBrains Mono, monospace'; mctx.textAlign = 'left'; mctx.fillText('N \u2191', 5, 11);
+  mctx.save(); mctx.translate(px0, py0); mctx.rotate(bearing(p.fwd)); mctx.fillStyle = '#fff'; mctx.strokeStyle = '#07080b'; mctx.lineWidth = 1;
   mctx.beginPath(); mctx.moveTo(0, -6); mctx.lineTo(4.2, 4); mctx.lineTo(0, 1.8); mctx.lineTo(-4.2, 4); mctx.closePath(); mctx.fill(); mctx.stroke(); mctx.restore();
   const lab = hov || (current ? current : null);
   if (lab) {
@@ -702,8 +735,6 @@ mini.addEventListener('pointerdown', (e) => {          // click / tap the map to
 });
 
 // test hook (harmless in production)
-addEventListener('keyup', (e) => { const k = e.key.toLowerCase(); keys.delete(k); if (k === 'q' || k === 'e') camSpin = 0; });
-addEventListener('blur', () => { keys.clear(); camSpin = 0; });
 window.__world = { player, travelTo, COUNTRIES, heightAt };
 
 function frame(now) {

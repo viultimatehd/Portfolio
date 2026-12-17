@@ -20,7 +20,7 @@
   .skip{position:fixed;z-index:30;top:12px;left:12px;padding:9px 14px;border-radius:8px;background:var(--panel);border:.5px solid var(--teal);
     color:var(--teal);font-size:13px;backdrop-filter:blur(10px)}
   .skip:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--violet);outline-offset:2px}
-  .hud{position:fixed;z-index:20;top:12px;right:12px;display:flex;gap:8px;align-items:center}
+  .hud{position:fixed;z-index:20;top:12px;right:12px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;align-items:center;max-width:calc(100vw - 150px)}
   .chip{font:500 12px var(--mono);letter-spacing:.04em;padding:9px 12px;border-radius:8px;background:var(--panel);border:.5px solid var(--line);
     color:var(--text-2);backdrop-filter:blur(10px)}
   .chip b{color:var(--teal);font-weight:500}
@@ -70,6 +70,9 @@
   .no-webgl .fallback{display:flex}
   .fallback a{display:inline-block;margin-top:14px;padding:10px 16px;border-radius:8px;background:var(--teal);color:#06231c;font-weight:600}
   noscript .fallback{display:flex}
+  #card{visibility:hidden;transition:transform .35s cubic-bezier(.2,.9,.3,1),visibility 0s .35s}#card.show{visibility:visible;transition:transform .35s cubic-bezier(.2,.9,.3,1),visibility 0s}
+  @media (max-width:560px){.hud{top:56px;left:12px;right:12px;max-width:none}.chip{padding:8px 10px}}
+  @media (max-width:760px){.chip,#card,#controls,#hint,.label,.skip{backdrop-filter:none;-webkit-backdrop-filter:none}.chip,#card,#controls,#hint,.skip{background:rgba(14,16,22,.94)}}
   @media (prefers-reduced-motion:reduce){#card,#hint,#loader{transition:none}.ring{animation:none}}
   @media (max-width:560px){.chip.where{display:none}}
 </style>
@@ -127,18 +130,18 @@
 
 <div id="loader" role="status"><div class="ring"></div><span>LOADING WORLD</span></div>
 
-<div class="fallback"><div><p>3D view isn't available on this device.</p><a href="index.html#work">Go to projects</a></div></div>
-<noscript><style>#loader{display:none}</style><div class="fallback"><div><p>This 3D view needs JavaScript.</p><a href="index.html#work">Go to projects</a></div></div></noscript>
+<div class="fallback" role="alert"><div><p>3D view isn't available on this device.</p><a href="index.html#work">Go to projects</a></div></div>
+<noscript><style>#loader{display:none}</style><div class="fallback" role="alert"><div><p>This 3D view needs JavaScript.</p><a href="index.html#work">Go to projects</a></div></div></noscript>
 
 <script>
   // Show why loading failed instead of spinning forever.
   (function(){
     function fail(msg){var l=document.getElementById('loader');if(!l)return;var s=l.querySelector('span');
-      s.textContent='COULD NOT LOAD 3D VIEW';var d=document.createElement('p');d.style.cssText='max-width:80vw;font:12px monospace;color:#aeb2bc;text-align:center';
+      s.textContent='3D VIEW UNAVAILABLE';var d=document.createElement('p');d.style.cssText='max-width:80vw;font:12px monospace;color:#aeb2bc;text-align:center';
       d.textContent=String(msg);l.appendChild(d);var a=document.createElement('a');a.href='index.html#work';a.textContent='Go to projects';a.style.cssText='color:#5de0c4;font-size:14px';l.appendChild(a);l.querySelector('.ring').style.display='none'}
-    window.addEventListener('error',function(e){fail((e.message||'error')+(e.filename?' @ '+e.filename:''))});
-    window.addEventListener('unhandledrejection',function(e){fail(e.reason)});
-    setTimeout(function(){var l=document.getElementById('loader');if(l&&!l.classList.contains('done'))fail('Timed out. Is assets/world/world.js next to world.html\'s assets folder, and are you using http://localhost (not file://)?')},10000);
+    window.addEventListener('error',function(e){console.error(e.message);fail('Something went wrong loading the 3D view. You can skip to the projects instead.')});
+    window.addEventListener('unhandledrejection',function(e){console.error(e.reason);fail('Something went wrong loading the 3D view. You can skip to the projects instead.')});
+    setTimeout(function(){var l=document.getElementById('loader');if(l&&!l.classList.contains('done'))fail('This is taking longer than expected. You can keep waiting, or skip to the projects.')},10000);
   })();
 </script>
 <script type="module" src="assets/world/world.js"></script>
