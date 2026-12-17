@@ -29,6 +29,15 @@
   #labels{position:fixed;inset:0;pointer-events:none;z-index:5;overflow:hidden}
   .label{position:absolute;left:0;top:0;font:500 12px var(--mono);padding:4px 9px;border-radius:99px;white-space:nowrap;
     background:var(--panel);border:.5px solid var(--c);color:var(--text);opacity:0;transition:opacity .2s;will-change:transform}
+  #mini{position:fixed;z-index:15;inset:auto auto 12px 12px;width:170px;height:170px;border-radius:50%;cursor:crosshair;touch-action:none}
+  #controls{position:fixed;z-index:15;right:12px;bottom:12px;padding:12px 14px;border-radius:12px;background:var(--panel);border:.5px solid var(--line);backdrop-filter:blur(10px);font-size:12px;min-width:210px}
+  #controls h3{font:500 10.5px var(--mono);letter-spacing:.12em;color:var(--teal);margin-bottom:6px;text-transform:uppercase}
+  #controls dl{display:grid;grid-template-columns:auto 1fr;gap:3px 14px}
+  #controls dt{font:500 11px var(--mono);color:var(--text)}#controls dd{color:var(--text-2)}
+  #btnHelp{display:none}
+  @media (max-width:760px){#mini{width:112px;height:112px;inset:auto auto 10px 10px}#controls{display:none;bottom:130px;right:10px;left:10px}#controls.open{display:block}#btnHelp{display:inline-block}
+    #card{bottom:136px;width:calc(100vw - 24px)}}
+  @media (min-width:761px) and (max-width:1060px){#card{width:calc(100vw - 480px)}}
   #hint{position:fixed;z-index:10;left:50%;top:64px;transform:translateX(-50%);padding:10px 16px;border-radius:99px;font-size:13px;color:var(--text-2);
     background:var(--panel);border:.5px solid var(--line);backdrop-filter:blur(10px);transition:opacity .6s;pointer-events:none;text-align:center;max-width:90vw}
   #hint.gone{opacity:0}
@@ -75,10 +84,26 @@
   <span class="chip" id="mode">On foot</span>
   <button class="chip" id="rotL" type="button" aria-label="Rotate camera left (Q)">⟲</button>
   <button class="chip" id="rotR" type="button" aria-label="Rotate camera right (E)">⟳</button>
+  <button class="chip" id="btnHelp" type="button" aria-label="Show controls" aria-expanded="false">?</button>
   <button class="chip" id="btnMap" type="button" aria-haspopup="dialog">Map · M</button>
   <a class="chip" href="index.html">Exit</a>
 </div>
 
+<canvas id="mini" aria-label="Minimap. Click a dot to travel there."></canvas>
+<aside id="controls" aria-label="Controls">
+  <h3>Controls</h3>
+  <dl>
+    <dt>Click / tap</dt><dd>travel there</dd>
+    <dt>W A S D</dt><dd>move (arrows too)</dd>
+    <dt>Q / E</dt><dd>rotate camera</dd>
+    <dt>Right-drag</dt><dd>rotate camera</dd>
+    <dt>Two fingers</dt><dd>rotate (touch)</dd>
+    <dt>Scroll</dt><dd>zoom</dd>
+    <dt>F / Space</dt><dd>take off / land</dd>
+    <dt>M</dt><dd>project list</dd>
+    <dt>Enter</dt><dd>open nearby project</dd>
+  </dl>
+</aside>
 <div id="hint">Tap or click to travel. Rotate the view with ⟲ ⟳, Q / E, right-drag or two fingers.</div>
 
 <aside id="card" aria-live="polite">

@@ -229,23 +229,115 @@ const clouds = new Group();
       const m = new Mesh(g, mat); m.position.set((k - 1.5) * 1.1, Math.random() * 0.4, Math.random() * 0.8);
       const s = 1.2 + Math.random() * 1.2; m.scale.set(s, s * 0.7, s); c.add(m);
     }
-    c.position.copy(d).multiplyScalar(R + 14 + Math.random() * 3); orient(c, d, anyTangent(d));
+    c.position.copy(d).multiplyScalar(R + 30 + Math.random() * 4); orient(c, d, anyTangent(d));
     clouds.add(c);
   }
   scene.add(clouds);
 }
 
-// landmarks: a glowing gate + beacon on each island plaza
+
+// ---------------------------------------------------------------- project landmarks (procedural, low-poly)
+const mat = (c, o = {}) => new MeshStandardMaterial({ color: c, flatShading: true, roughness: 0.7, ...o });
+const glow = (c, i = 1.2, o = {}) => new MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: i, flatShading: true, ...o });
+const add = (g, geo, m, x = 0, y = 0, z = 0) => { const o = new Mesh(geo, m); o.position.set(x, y, z); g.add(o); return o; };
+const TEAL = '#5de0c4', VIOLET = '#9a92ef', WHITE = '#f4f5f7', STEEL = '#8a90a0', DARK = '#2b3140';
+
+function makeLandmark(id) {
+  const g = new Group(), anim = [];
+  if (id === 'home') {            // little house with a flag
+    add(g, new BoxGeometry(2, 1.3, 1.7), mat(WHITE), 0, 1.0, 0);
+    const roof = add(g, new ConeGeometry(1.7, 1.1, 4), mat(VIOLET), 0, 2.2, 0); roof.rotation.y = Math.PI / 4;
+    add(g, new BoxGeometry(0.4, 0.7, 0.05), mat(DARK), 0, 0.7, 0.86);
+    add(g, new BoxGeometry(0.4, 0.35, 0.05), glow(TEAL), 0.6, 1.2, 0.86);
+    add(g, new CylinderGeometry(0.04, 0.04, 1.8, 5), mat(STEEL), 1.3, 1.1, -0.5);
+    const flag = add(g, new BoxGeometry(0.7, 0.4, 0.04), glow(TEAL, 0.9), 1.65, 1.85, -0.5);
+    anim.push((t) => { flag.rotation.y = Math.sin(t * 3) * 0.25; });
+  } else if (id === 'e1game') {   // hydrofoil racer
+    const boat = new Group(); g.add(boat);
+    add(boat, new BoxGeometry(2.6, 0.4, 0.9), mat(WHITE), 0, 1.5, 0);
+    const bow = add(boat, new ConeGeometry(0.45, 1.0, 4), mat(WHITE), 1.8, 1.5, 0); bow.rotation.z = -Math.PI / 2; bow.rotation.x = Math.PI / 4; bow.scale.set(1, 1, 0.6);
+    add(boat, new BoxGeometry(1.4, 0.08, 0.95), glow(TEAL, 1), -0.1, 1.74, 0);
+    add(boat, new SphereGeometry(0.4, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2), mat(VIOLET), -0.5, 1.7, 0);
+    for (const x of [0.9, -0.9]) { add(boat, new BoxGeometry(0.1, 0.9, 0.1), mat(STEEL), x, 0.9, 0); add(boat, new BoxGeometry(0.5, 0.05, 1.4), mat(STEEL), x, 0.45, 0); }
+    anim.push((t) => { boat.position.y = Math.sin(t * 2) * 0.12; boat.rotation.z = Math.sin(t * 1.5) * 0.04; });
+  } else if (id === 'shatterfall') { // crystal shards on a hex base
+    add(g, new CylinderGeometry(1.9, 2.1, 0.3, 6), mat(DARK), 0, 0.4, 0);
+    const sh = new Group(); g.add(sh);
+    [[0, 0, 2.8, 0], [0.9, 0.3, 2.0, 0.35], [-0.9, -0.2, 2.2, -0.4], [0.2, -1.0, 1.5, 0.2], [-0.3, 1.0, 1.7, -0.25]].forEach(([x, z, h, tilt], i) => {
+      const c = add(sh, new ConeGeometry(0.42, h, 5), glow(i % 2 ? TEAL : VIOLET, 0.5, { transparent: true, opacity: 0.92 }), x, 0.55 + h / 2, z);
+      c.rotation.z = tilt; c.rotation.x = tilt * 0.6;
+    });
+    const bits = [];
+    for (let i = 0; i < 4; i++) bits.push(add(g, new IcosahedronGeometry(0.16, 0), glow(VIOLET, 1.2), 0, 3, 0));
+    anim.push((t) => { sh.rotation.y = t * 0.3; bits.forEach((b, i) => { const a = t * 0.9 + i * 1.57; b.position.set(Math.cos(a) * 1.7, 2.3 + Math.sin(t * 2 + i) * 0.3, Math.sin(a) * 1.7); b.rotation.y = t * 2; }); });
+  } else if (id === 'arapp') {    // table-top with an AR race hologram and a phone
+    add(g, new BoxGeometry(2.6, 0.18, 1.7), mat('#6b4a3a'), 0, 1.1, 0);
+    for (const [x, z] of [[1.1, 0.65], [-1.1, 0.65], [1.1, -0.65], [-1.1, -0.65]]) add(g, new BoxGeometry(0.16, 0.9, 0.16), mat('#4a3328'), x, 0.6, z);
+    const track = add(g, new TorusGeometry(0.7, 0.05, 6, 28), glow(TEAL, 1.2, { transparent: true, opacity: 0.8 }), 0, 1.5, 0); track.rotation.x = Math.PI / 2; track.scale.set(1.5, 1, 1);
+    const racer = add(g, new ConeGeometry(0.1, 0.3, 4), glow(VIOLET, 1.5), 0, 1.5, 0);
+    const phone = add(g, new BoxGeometry(0.8, 1.3, 0.06), mat(DARK), 0, 2.9, 0.1);
+    add(phone, new BoxGeometry(0.7, 1.15, 0.02), glow(VIOLET, 0.6), 0, 0, 0.04);
+    anim.push((t) => { const a = t * 1.4; racer.position.set(Math.cos(a) * 1.05, 1.5, Math.sin(a) * 0.7); racer.rotation.z = -a - Math.PI / 2 + 0.0; racer.rotation.x = Math.PI / 2; track.rotation.z = Math.sin(t) * 0.05; phone.position.y = 2.9 + Math.sin(t * 1.6) * 0.12; phone.rotation.y = Math.sin(t * 0.8) * 0.3; });
+  } else if (id === 'helmsman') { // warship bridge with radar and helm
+    add(g, new BoxGeometry(3.4, 0.6, 1.3), mat(STEEL), 0, 0.8, 0);
+    const bow = add(g, new ConeGeometry(0.65, 1.1, 4), mat(STEEL), 2.25, 0.8, 0); bow.rotation.z = -Math.PI / 2; bow.rotation.x = Math.PI / 4; bow.scale.set(1, 1, 0.55);
+    add(g, new BoxGeometry(1.3, 0.9, 1.0), mat('#a2a8b8'), -0.3, 1.55, 0);
+    add(g, new BoxGeometry(1.34, 0.28, 1.04), glow(TEAL, 0.8), -0.3, 1.7, 0);
+    add(g, new CylinderGeometry(0.05, 0.05, 1.2, 5), mat(DARK), -0.3, 2.5, 0);
+    const radar = add(g, new BoxGeometry(1.0, 0.08, 0.2), mat(VIOLET), -0.3, 3.1, 0);
+    add(g, new BoxGeometry(0.5, 0.3, 0.5), mat(DARK), 1.0, 1.25, 0);
+    const wheel = new Group(); wheel.position.set(1.0, 1.9, 0);
+    wheel.add(new Mesh(new TorusGeometry(0.38, 0.05, 6, 16), mat('#c9a15c')));
+    for (let i = 0; i < 4; i++) { const sp = add(wheel, new BoxGeometry(0.8, 0.05, 0.05), mat('#c9a15c')); sp.rotation.z = i * Math.PI / 4; }
+    g.add(wheel);
+    anim.push((t) => { radar.rotation.y = t * 2.5; wheel.rotation.z = Math.sin(t * 0.9) * 0.8; });
+  } else if (id === 'openworld') { // mountains, tower, trees
+    add(g, new ConeGeometry(1.6, 2.8, 6), mat('#6f6a8f'), -0.8, 1.7, -0.3);
+    add(g, new ConeGeometry(1.1, 2.0, 6), mat('#7d78a3'), 0.9, 1.3, -0.6);
+    add(g, new ConeGeometry(0.5, 0.7, 6), mat(WHITE), -0.8, 2.8, -0.3);
+    add(g, new CylinderGeometry(0.3, 0.38, 1.6, 6), mat('#a2a8b8'), 0.7, 1.0, 0.9);
+    add(g, new ConeGeometry(0.45, 0.6, 6), mat(VIOLET), 0.7, 2.1, 0.9);
+    for (const [x, z] of [[-1.5, 1], [-0.7, 1.3], [0.1, 1.2], [-2, 0.2]]) { add(g, new ConeGeometry(0.28, 0.8, 5), mat('#2f9a78'), x, 0.7, z); }
+    const pin = add(g, new ConeGeometry(0.16, 0.5, 4), glow(TEAL, 1.5), 0, 3.6, 0.2); pin.rotation.x = Math.PI;
+    anim.push((t) => { pin.position.y = 3.5 + Math.sin(t * 2.4) * 0.15; pin.rotation.y = t * 2; });
+  } else if (id === 'mocap') {    // performer with tracking markers and orbiting cameras
+    add(g, new CapsuleGeometry(0.28, 0.8, 4, 8), mat(DARK), 0, 1.4, 0);
+    add(g, new SphereGeometry(0.26, 10, 8), mat(WHITE), 0, 2.4, 0);
+    for (const s2 of [-1, 1]) {
+      const arm = add(g, new CylinderGeometry(0.08, 0.08, 1.1, 5), mat(DARK), s2 * 0.75, 1.85, 0); arm.rotation.z = s2 * 1.15;
+      add(g, new CylinderGeometry(0.1, 0.1, 0.9, 5), mat(DARK), s2 * 0.2, 0.55, 0);
+      add(g, new SphereGeometry(0.1, 6, 5), glow(TEAL, 1.6), s2 * 1.18, 2.15, 0);
+      add(g, new SphereGeometry(0.1, 6, 5), glow(TEAL, 1.6), s2 * 0.2, 1.0, 0.1);
+    }
+    add(g, new SphereGeometry(0.1, 6, 5), glow(TEAL, 1.6), 0, 2.4, 0.26);
+    const rig = new Group(); g.add(rig);
+    add(rig, new TorusGeometry(2.0, 0.04, 5, 32), mat(STEEL), 0, 2.2, 0).rotation.x = Math.PI / 2;
+    for (let i = 0; i < 3; i++) { const a = i * 2.094; const cam = add(rig, new BoxGeometry(0.4, 0.28, 0.3), glow(VIOLET, 0.8), Math.cos(a) * 2, 2.2, Math.sin(a) * 2); cam.rotation.y = -a + Math.PI / 2; }
+    anim.push((t) => { rig.rotation.y = t * 0.5; });
+  } else if (id === 'archviz') {  // city blocks with an AR wireframe overlay
+    [[-1.1, -0.4, 1.0, 1.8, 1.0], [0.1, -0.5, 1.1, 3.0, 1.1], [1.3, -0.2, 0.9, 2.1, 0.9], [-0.5, 0.9, 1.0, 1.3, 0.9], [0.9, 1.0, 1.1, 1.0, 0.9]].forEach(([x, z, w, h, d], i) => {
+      add(g, new BoxGeometry(w, h, d), mat(i === 1 ? '#7c88a6' : '#a2a8b8'), x, 0.3 + h / 2, z);
+    });
+    const plan = add(g, new BoxGeometry(1.4, 2.4, 1.4), new MeshBasicMaterial({ color: TEAL, wireframe: true, transparent: true, opacity: 0.9 }), 0.1, 3.0 + 0.0, -0.5);
+    plan.position.y = 4.3;
+    add(g, new BoxGeometry(0.9, 0.05, 0.9), glow(TEAL, 1, { transparent: true, opacity: 0.5 }), 0.1, 3.9, -0.5);
+    anim.push((t) => { plan.rotation.y = t * 0.6; plan.position.y = 4.3 + Math.sin(t * 1.8) * 0.12; });
+  }
+  g.userData.anim = (t) => anim.forEach((f) => f(t));
+  return g;
+}
+
+// landmarks: a model + beacon on each island plaza
 const gates = [];
 for (const c of COUNTRIES) {
   const g = new Group(), base = R + groundAt(c.dir);
   const col = new Color(c.color);
-  const ring = new Mesh(new TorusGeometry(1.5, 0.16, 10, 36), new MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 1.4 }));
-  ring.position.y = 1.7;
-  const plinth = new Mesh(new CylinderGeometry(2.4, 2.7, 0.3, 8), new MeshStandardMaterial({ color: '#2a3a46', flatShading: true }));
+  const ring = makeLandmark(c.id);
+  ring.position.y = 0.2; ring.scale.setScalar(1.7);
+  const plinth = new Mesh(new CylinderGeometry(4.4, 4.9, 0.3, 8), new MeshStandardMaterial({ color: '#27414a', flatShading: true }));
   plinth.position.y = 0.1;
-  const beam = new Mesh(new CylinderGeometry(0.08, 0.08, 14, 6, 1, true), new MeshBasicMaterial({ color: col, transparent: true, opacity: 0.35, blending: AdditiveBlending, depthWrite: false }));
-  beam.position.y = 8;
+  const beam = new Mesh(new CylinderGeometry(0.08, 0.08, 22, 6, 1, true), new MeshBasicMaterial({ color: col, transparent: true, opacity: 0.35, blending: AdditiveBlending, depthWrite: false }));
+  beam.position.y = 12;
   g.add(plinth, ring, beam);
   g.scale.setScalar(VS * 1.2);
   g.position.copy(c.dir).multiplyScalar(base);
@@ -370,6 +462,7 @@ function toggleMap(open = !ui.map.classList.contains('open')) {
   if (open) ui.mapList.querySelector('button').focus();
 }
 $('#btnMap').addEventListener('click', () => toggleMap());
+$('#btnHelp').addEventListener('click', (e) => { const o = $('#controls').classList.toggle('open'); e.currentTarget.setAttribute('aria-expanded', String(o)); });
 $('#mapClose').addEventListener('click', () => toggleMap(false));
 
 // ---------------------------------------------------------------- click / tap to move
@@ -412,6 +505,11 @@ function travelTo(dir) {
   ui.hint.classList.add('gone');
 }
 
+const keys = new Set();
+function toggleFly() {
+  player.target = null; marker.visible = false;
+  setMode(player.mode === 'plane' ? (groundAt(player.up) > 0.02 ? 'walk' : 'boat') : 'plane');
+}
 const pts = new Map();   // active pointers
 let down = null, rotating = false, lastMidX = 0;
 const midX = () => { let t = 0; pts.forEach((v) => (t += v.x)); return t / pts.size; };
@@ -442,8 +540,10 @@ for (const [id, dir] of [['#rotL', -1], ['#rotR', 1]]) {
 
 addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
-  if (k === 'q' || k === 'arrowleft') camSpin = -1;
-  else if (k === 'e' || k === 'arrowright') camSpin = 1;
+  if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) { keys.add(k); e.preventDefault(); }
+  else if (k === 'q') camSpin = -1;
+  else if (k === 'e') camSpin = 1;
+  else if (k === 'f' || k === ' ') { e.preventDefault(); if (!e.repeat) toggleFly(); }
   else if (k === 'm') toggleMap();
   else if (k === 'escape') toggleMap(false);
   else if (k === 'enter' && current && document.activeElement === document.body) location.href = current.href;
@@ -462,7 +562,18 @@ function step(dt) {
   const p = player;
   let turn = 0, thr = 0;
 
-  if (p.target) {
+  const held = (...ks) => ks.some((k) => keys.has(k));
+  const kx = (held('d', 'arrowright') ? 1 : 0) - (held('a', 'arrowleft') ? 1 : 0);
+  const ky = (held('w', 'arrowup') ? 1 : 0) - (held('s', 'arrowdown') ? 1 : 0);
+  if (kx || ky) {
+    // keyboard: move relative to the camera view
+    p.target = null; marker.visible = false;
+    const right = tmp.crossVectors(camRef, p.up);                 // screen-right = forward × up, forward = -camRef
+    tmp2.copy(camRef).multiplyScalar(-ky).addScaledVector(right, kx).normalize();
+    const side = tmp.crossVectors(p.up, p.fwd).dot(tmp2), ahead = p.fwd.dot(tmp2);
+    turn = ahead < -0.2 ? (side >= 0 ? 1 : -1) : MathUtils.clamp(side * 4, -1, 1);
+    thr = MathUtils.clamp(ahead * 2 + 0.6, 0.2, 1);
+  } else if (p.target) {
     const dist = p.up.angleTo(p.target) * R;
     // desired heading: tangent at p.up pointing to target
     tmp.copy(p.target).sub(tmp2.copy(p.up).multiplyScalar(p.target.dot(p.up)));
@@ -526,7 +637,7 @@ function step(dt) {
 
   if (marker.visible) { marker.userData.t += dt; const k = 1 + Math.sin(marker.userData.t * 6) * 0.15; marker.scale.set(k * VS, k * VS, k * VS); }
   for (const gt of gates) {
-    gt.ring.rotation.y += dt * 0.8;
+    gt.ring.userData.anim(time);
     gt.beam.material.opacity = 0.25 + Math.sin(time * 2 + gt.c.dir.x * 5) * 0.1;
   }
   if (!REDUCED) clouds.rotation.y += dt * 0.012;
@@ -582,8 +693,76 @@ function resize() {
 addEventListener('resize', resize);
 resize();
 
+
+// ---------------------------------------------------------------- minimap (azimuthal equidistant, centred on the player, rotates with the camera)
+const mini = $('#mini'), mctx = mini.getContext('2d');
+let miniHover = null;
+const miniDpr = Math.min(devicePixelRatio, 2);
+function miniSize() { const s = mini.clientWidth; if (mini.width !== s * miniDpr) { mini.width = s * miniDpr; mini.height = s * miniDpr; } return s; }
+function miniBasis() {
+  const p = player, f = tmp.copy(camRef).negate();                    // screen-up on the map = camera forward
+  return { f: f.clone(), r: new Vector3().crossVectors(f, p.up).normalize() };
+}
+function miniPos(d, B, rad) {
+  const ang = Math.acos(MathUtils.clamp(d.dot(player.up), -1, 1));
+  tmp2.copy(d).sub(tmp.copy(player.up).multiplyScalar(d.dot(player.up)));
+  const l = tmp2.length(); if (l < 1e-6) return [0, 0];
+  tmp2.multiplyScalar(1 / l);
+  const k = (ang / Math.PI) * rad;
+  return [tmp2.dot(B.r) * k, -tmp2.dot(B.f) * k];
+}
+function drawMini() {
+  const s = miniSize(), rad = s / 2 - 6, B = miniBasis();
+  mctx.setTransform(miniDpr, 0, 0, miniDpr, 0, 0);
+  mctx.clearRect(0, 0, s, s);
+  mctx.translate(s / 2, s / 2);
+  mctx.fillStyle = 'rgba(14,16,22,.82)'; mctx.beginPath(); mctx.arc(0, 0, rad + 4, 0, 7); mctx.fill();
+  mctx.strokeStyle = '#23262d'; mctx.lineWidth = 1;
+  for (const f of [1, 0.66, 0.33]) { mctx.beginPath(); mctx.arc(0, 0, rad * f, 0, 7); mctx.stroke(); }
+  mctx.strokeStyle = '#2f3440'; mctx.beginPath(); mctx.arc(0, 0, rad + 4, 0, 7); mctx.stroke();
+  let hov = null, hovD = 1e9;
+  for (const c of COUNTRIES) {
+    const [x, y] = miniPos(c.dir, B, rad);
+    mctx.fillStyle = c.color; mctx.globalAlpha = c === current ? 1 : 0.85;
+    mctx.beginPath(); mctx.arc(x, y, c === current ? 6 : 4.2, 0, 7); mctx.fill();
+    if (c === current) { mctx.strokeStyle = '#fff'; mctx.lineWidth = 1.5; mctx.stroke(); }
+    mctx.globalAlpha = 1;
+    if (miniHover) { const d = Math.hypot(x - miniHover.x, y - miniHover.y); if (d < 11 && d < hovD) { hov = c; hovD = d; } }
+    c._mx = x; c._my = y;
+  }
+  if (player.target) {
+    const [x, y] = miniPos(player.target, B, rad);
+    mctx.strokeStyle = TEAL; mctx.lineWidth = 1.5; mctx.beginPath(); mctx.arc(x, y, 5, 0, 7); mctx.stroke();
+  }
+  // player arrow
+  const hx = player.fwd.dot(B.r), hy = -player.fwd.dot(B.f), a = Math.atan2(hx, -hy);
+  mctx.save(); mctx.rotate(a); mctx.fillStyle = '#fff'; mctx.beginPath(); mctx.moveTo(0, -7); mctx.lineTo(5, 5); mctx.lineTo(0, 2.5); mctx.lineTo(-5, 5); mctx.closePath(); mctx.fill(); mctx.restore();
+  if (hov) {
+    mctx.font = '500 11px JetBrains Mono, monospace'; mctx.textAlign = 'center';
+    const w = mctx.measureText(hov.name).width + 12, ty = Math.min(rad - 8, Math.max(-rad + 14, hov._my - 12));
+    mctx.fillStyle = 'rgba(7,8,11,.92)'; mctx.fillRect(Math.max(-s / 2 + w / 2 + 2, Math.min(s / 2 - w / 2 - 2, hov._mx)) - w / 2, ty - 11, w, 16);
+    mctx.fillStyle = '#f4f5f7'; mctx.fillText(hov.name, Math.max(-s / 2 + w / 2 + 2, Math.min(s / 2 - w / 2 - 2, hov._mx)), ty + 1);
+  }
+}
+mini.addEventListener('pointermove', (e) => { const r = mini.getBoundingClientRect(); miniHover = { x: e.clientX - r.left - r.width / 2, y: e.clientY - r.top - r.height / 2 }; });
+mini.addEventListener('pointerleave', () => { miniHover = null; });
+mini.addEventListener('pointerdown', (e) => {          // tap the map to travel there
+  e.stopPropagation();
+  const r = mini.getBoundingClientRect(), rad = r.width / 2 - 6;
+  const x = (e.clientX - r.left - r.width / 2) / rad, y = (e.clientY - r.top - r.height / 2) / rad, l = Math.hypot(x, y);
+  if (l > 1.04) return;
+  const B = miniBasis(), ang = Math.min(l, 1) * Math.PI;
+  // nearest country dot wins if the tap is close to one
+  let hit = null, hd = 14;
+  for (const c of COUNTRIES) { const d = Math.hypot(c._mx - x * rad, c._my - y * rad); if (d < hd) { hd = d; hit = c; } }
+  if (hit) { travelTo(hit.dir); return; }
+  const t = new Vector3().addScaledVector(B.r, x / (l || 1)).addScaledVector(B.f, -y / (l || 1)).normalize();
+  travelTo(new Vector3().copy(player.up).multiplyScalar(Math.cos(ang)).addScaledVector(t, Math.sin(ang)));
+});
+
 // test hook (harmless in production)
-addEventListener('keyup', (e) => { if (['q', 'e', 'arrowleft', 'arrowright'].includes(e.key.toLowerCase())) camSpin = 0; });
+addEventListener('keyup', (e) => { const k = e.key.toLowerCase(); keys.delete(k); if (k === 'q' || k === 'e') camSpin = 0; });
+addEventListener('blur', () => { keys.clear(); camSpin = 0; });
 window.__world = { player, travelTo, COUNTRIES, heightAt };
 
 function frame(now) {
@@ -591,6 +770,7 @@ function frame(now) {
   step(dt);
   renderer.render(scene, camera);
   updateLabels();
+  drawMini();
   requestAnimationFrame(frame);
 }
 requestAnimationFrame((t) => { last = t; frame(t); ui.loader.classList.add('done'); document.body.classList.add('ready'); });
