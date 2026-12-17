@@ -81,6 +81,28 @@
   #card{visibility:hidden;transition:transform .35s cubic-bezier(.2,.9,.3,1),visibility 0s .35s}#card.show{visibility:visible;transition:transform .35s cubic-bezier(.2,.9,.3,1),visibility 0s}
   @media (max-width:560px){.hud{top:56px;left:12px;right:12px;max-width:none}.chip{padding:8px 10px}}
   @media (max-width:760px){.chip,#card,#controls,#hint,.label,.skip{backdrop-filter:none;-webkit-backdrop-filter:none}.chip,#card,#controls,#hint,.skip{background:rgba(14,16,22,.94)}}
+
+  #cardMin{display:none}.skip2{display:none}
+  .chip.ic{font-size:20px;line-height:1;min-width:44px;min-height:44px;padding:0;display:inline-flex;align-items:center;justify-content:center}
+  @media (max-width:760px){
+    .skip:not(:focus-visible){position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);padding:0;border:0;white-space:nowrap}
+    .hud{top:calc(env(safe-area-inset-top) + 8px);right:calc(env(safe-area-inset-right) + 8px);left:calc(env(safe-area-inset-left) + 8px);max-width:none;flex-wrap:nowrap;gap:6px}
+    .hud .chip{min-height:44px;display:inline-flex;align-items:center;justify-content:center;padding:0 12px}
+    #mode{display:none}
+    #rotL{margin-left:auto}
+    #hint{top:calc(env(safe-area-inset-top) + 62px);font-size:12px;padding:8px 12px;border-radius:12px}
+    #mini{display:none}
+    #controls{bottom:calc(env(safe-area-inset-bottom) + 10px);max-height:60vh;overflow:auto}
+    .skip2{display:block;margin-top:10px;color:var(--teal);font-size:13px;padding:8px 0}
+    #card{bottom:calc(env(safe-area-inset-bottom) + 10px);width:calc(100vw - 20px);padding:10px 12px;gap:8px;align-items:flex-start;flex-wrap:wrap}
+    #card>div{flex:1;min-width:0}
+    #card img{display:none}
+    #card h2{font-size:16px;margin:1px 0 2px}
+    #card p{font-size:12.5px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+    #card .go{min-height:40px;padding:10px 14px;margin-top:6px}
+    #cardMin{display:block;flex:none;min-width:44px;min-height:44px;margin:-6px -6px 0 0;border:0;background:none;color:var(--text-2);font-size:18px;transition:transform .2s}
+    #card.min p,#card.min .go{display:none}#card.min #cardMin{transform:rotate(180deg)}
+  }
   @media (prefers-reduced-motion:reduce){#card,#hint,#loader{transition:none}.ring{animation:none}}
   @media (max-width:560px){.chip.where{display:none}}
 </style>
@@ -93,8 +115,8 @@
 <div class="hud">
   <span class="chip where" aria-live="polite"><b id="here">Home</b></span>
   <span class="chip" id="mode">On foot</span>
-  <button class="chip" id="rotL" type="button" aria-label="Rotate camera left (Q)">⟲</button>
-  <button class="chip" id="rotR" type="button" aria-label="Rotate camera right (E)">⟳</button>
+  <button class="chip ic" id="rotL" type="button" aria-label="Rotate camera left (Q)">↺</button>
+  <button class="chip ic" id="rotR" type="button" aria-label="Rotate camera right (E)">↻</button>
   <button class="chip" id="btnHelp" type="button" aria-label="Show controls" aria-expanded="false">?</button>
   <button class="chip" id="btnMap" type="button" aria-haspopup="dialog">Map · M</button>
   <a class="chip" href="index.html">Exit</a>
@@ -103,7 +125,7 @@
 <canvas id="mini" aria-label="Minimap. Click a dot to travel there."></canvas>
 <aside id="controls" aria-label="Controls">
   <h3>Controls</h3>
-  <dl>
+    <dl>
     <dt>Click / tap</dt><dd>travel there</dd>
     <dt>W A S D</dt><dd>move (arrows too)</dd>
     <dt>Q / E</dt><dd>rotate camera</dd>
@@ -114,8 +136,9 @@
     <dt>M</dt><dd>project list</dd>
     <dt>Enter</dt><dd>open nearby project</dd>
   </dl>
+    <a class="skip2" href="index.html#work">Skip to projects</a>
 </aside>
-<div id="hint">Tap or click to travel. Rotate the view with ⟲ ⟳, Q / E, right-drag or two fingers.</div>
+<div id="hint">Tap or click to travel. Rotate the view with ↺ ↻, Q / E, right-drag or two fingers.</div>
 
 <aside id="card" aria-live="polite">
   <img id="cardImg" alt="" hidden />
@@ -125,6 +148,7 @@
     <p id="cardBlurb"></p>
     <a class="go" id="cardGo" href="index.html">Enter country →</a>
   </div>
+  <button type="button" id="cardMin" aria-label="Collapse details" aria-expanded="true">▾</button>
 </aside>
 
 <div id="map" role="dialog" aria-modal="true" aria-label="Project map" aria-hidden="true">

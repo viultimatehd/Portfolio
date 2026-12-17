@@ -411,6 +411,12 @@ function showCard(c) {
   if (c.img) { ui.cardImg.src = c.img; ui.cardImg.alt = ''; ui.cardImg.hidden = false; } else ui.cardImg.hidden = true;
   ui.card.classList.add('show');
 }
+const cardMin = $('#cardMin');
+cardMin.addEventListener('click', () => {
+  const m = ui.card.classList.toggle('min');
+  cardMin.setAttribute('aria-expanded', String(!m));
+  cardMin.setAttribute('aria-label', m ? 'Expand details' : 'Collapse details');
+});
 ui.cardImg.addEventListener('error', () => { ui.cardImg.hidden = true; });
 let mapOpener = null;
 function toggleMap(open = !ui.map.classList.contains('open')) {
