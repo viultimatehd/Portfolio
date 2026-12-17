@@ -345,6 +345,7 @@ const player = {
   root: new Group(),
   models: { walk: makeWalker(), boat: makeBoat(), plane: makePlane() },
 };
+let freshStart = false;
 // spawn a little way off the Home plaza, facing the gate
 {
   // returning from a case-study page (world.html#id) spawns beside that island
@@ -353,8 +354,9 @@ const player = {
   const start = COUNTRIES.find((c) => c.id === hid) || COUNTRIES[0];
   const home = start.dir;
   if (start === COUNTRIES[0]) {
+    freshStart = true;
     // fresh visit: stand on Home's northern edge, facing north towards the flagship E1 island
-    const north = new Vector3(0, 1, 0).addScaledVector(home, -home.y).normalize(), a = start.size * 0.62;
+    const north = new Vector3(0, 1, 0).addScaledVector(home, -home.y).normalize(), a = start.size * 0.72;
     player.up.copy(home).multiplyScalar(Math.cos(a)).addScaledVector(north, Math.sin(a)).normalize();
     player.fwd.copy(north).addScaledVector(player.up, -north.dot(player.up)).normalize();
   } else {
@@ -553,7 +555,7 @@ const camUp = new Vector3(0, 1, 0);
 // start looking North: camera sits south of the player (camRef points from player towards the camera)
 const camRef = new Vector3(0, 1, 0).addScaledVector(player.up, -player.up.y).normalize().negate();
 player.fwd.copy(camRef).negate();
-let camSpin = 0, camDrag = 0, camZoom = 1;
+let camSpin = 0, camDrag = 0, camZoom = freshStart ? 1.65 : 1;   // fresh visits start pulled back so Home's roof doesn't hide the player
 
 function step(dt) {
   time += dt;
