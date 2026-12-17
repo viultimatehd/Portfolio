@@ -352,6 +352,7 @@ let freshStart = false;
   let hid = '';
   try { hid = decodeURIComponent(location.hash.slice(1)).toLowerCase(); } catch (e) { /* malformed hash: use Home */ }
   const start = COUNTRIES.find((c) => c.id === hid) || COUNTRIES[0];
+  if (hid) history.replaceState(null, '', location.pathname + location.search);   // one-shot: a reload or shared link starts at Home again
   const home = start.dir;
   if (start === COUNTRIES[0]) {
     freshStart = true;
