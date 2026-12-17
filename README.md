@@ -82,3 +82,7 @@ If you'd rather edit visually and never touch HTML again, rebuild this layout in
 - [ ] Open it on your phone and check it reads well
 
 Everything else — colours, fonts, spacing — lives in the `<style>` block at the top of each file. The two accent colours are `--teal` and `--violet`; change those two values to re-skin the whole site.
+
+## 3D world (prototype)
+
+`world.html` is an optional 3D globe version of the portfolio: one island per project, tap/click to travel (walk, boat, plane). The bundled script is `assets/world/world.js`; source is `world/src/world.js`. To change it: `cd world && npm install && npm run build`, then commit the rebuilt bundle.

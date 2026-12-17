@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<link rel="icon" href="data:," />
+<title>Explore the world — Ben Jeffreys</title>
+<meta name="description" content="An interactive 3D globe of Ben Jeffreys' portfolio. Each project is its own island: tap to travel, on foot, by boat or by plane." />
+<meta name="theme-color" content="#07080b" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  :root{--bg:#07080b;--panel:rgba(14,16,22,.82);--line:#23262d;--text:#f4f5f7;--text-2:#aeb2bc;--teal:#5de0c4;--violet:#9a92ef;
+    --font:'Inter',system-ui,sans-serif;--mono:'JetBrains Mono',ui-monospace,monospace}
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--text);font-family:var(--font);-webkit-font-smoothing:antialiased}
+  a{color:inherit;text-decoration:none}
+  canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:crosshair;outline:none}
+  .skip{position:fixed;z-index:30;top:12px;left:12px;padding:9px 14px;border-radius:8px;background:var(--panel);border:.5px solid var(--teal);
+    color:var(--teal);font-size:13px;backdrop-filter:blur(10px)}
+  .skip:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--violet);outline-offset:2px}
+  .hud{position:fixed;z-index:20;top:12px;right:12px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;align-items:center;max-width:calc(100vw - 150px)}
+  .chip{font:500 12px var(--mono);letter-spacing:.04em;padding:9px 12px;border-radius:8px;background:var(--panel);border:.5px solid var(--line);
+    color:var(--text-2);backdrop-filter:blur(10px)}
+  .chip b{color:var(--teal);font-weight:500}
+  button.chip{cursor:pointer;color:var(--text);touch-action:none;user-select:none}
+  button.chip:hover{border-color:var(--teal)}
+  #labels{position:fixed;inset:0;pointer-events:none;z-index:5;overflow:hidden}
+  .label{position:absolute;left:0;top:0;font:500 12px var(--mono);padding:4px 9px;border-radius:99px;white-space:nowrap;
+    background:var(--panel);border:.5px solid var(--c);color:var(--text);opacity:0;transition:opacity .2s;will-change:transform}
+  #mini{position:fixed;z-index:15;inset:auto auto 12px 12px;width:300px;height:150px;border-radius:10px;border:.5px solid #2f3440;box-shadow:0 4px 18px rgba(0,0,0,.45);cursor:crosshair;touch-action:none}
+  #controls{position:fixed;z-index:15;right:12px;bottom:12px;padding:12px 14px;border-radius:12px;background:var(--panel);border:.5px solid var(--line);backdrop-filter:blur(10px);font-size:12px;min-width:210px}
+  #controls h3{font:500 10.5px var(--mono);letter-spacing:.12em;color:var(--teal);margin-bottom:6px;text-transform:uppercase}
+  #controls dl{display:grid;grid-template-columns:auto 1fr;gap:3px 14px}
+  #controls dt{font:500 11px var(--mono);color:var(--text)}#controls dd{color:var(--text-2)}
+  #btnHelp{display:none}
+  @media (max-width:760px){#mini{width:200px;height:100px;inset:auto auto 10px 10px}#controls{display:none;bottom:124px;right:10px;left:10px}#controls.open{display:block}#btnHelp{display:inline-block}
+    #card{bottom:124px;width:calc(100vw - 24px)}}
+  @media (min-width:761px) and (max-width:1160px){#card{width:calc(100vw - 600px)}}
+  #hint{position:fixed;z-index:10;left:50%;top:64px;transform:translateX(-50%);padding:10px 16px;border-radius:99px;font-size:13px;color:var(--text-2);
+    background:var(--panel);border:.5px solid var(--line);backdrop-filter:blur(10px);transition:opacity .6s;pointer-events:none;text-align:center;max-width:90vw}
+  #hint.gone{opacity:0}
+  #card{position:fixed;z-index:20;left:50%;bottom:20px;transform:translate(-50%,140%);width:min(440px,calc(100vw - 24px));display:flex;gap:14px;
+    padding:12px;border-radius:14px;background:var(--panel);border:.5px solid var(--line);backdrop-filter:blur(14px);transition:transform .35s cubic-bezier(.2,.9,.3,1)}
+  #card.show{transform:translate(-50%,0)}
+  #card img{width:96px;height:96px;object-fit:cover;border-radius:10px;flex:none;background:#14171d}
+  #card .tag{font:500 10.5px var(--mono);letter-spacing:.1em;color:var(--teal)}
+  #card h2{font-size:17px;font-weight:600;margin:2px 0 4px}
+  #card p{font-size:13px;line-height:1.5;color:var(--text-2)}
+  #card .go[hidden]{display:none}
+  #card .go{display:inline-block;margin-top:8px;padding:7px 13px;border-radius:8px;background:var(--teal);color:#06231c;font-weight:600;font-size:13px}
+  #map{position:fixed;z-index:40;inset:0;background:rgba(7,8,11,.9);backdrop-filter:blur(8px);display:none;align-items:center;justify-content:center}
+  #map.open{display:flex}
+  #map .box{width:min(820px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;padding:18px;border-radius:14px;background:#0e1016;border:.5px solid var(--line)}
+  #map h2{font-size:16px;margin-bottom:4px}#map p.s{font-size:13px;color:var(--text-2);margin-bottom:12px}
+  #bigmap{position:static;inset:auto;display:block;width:100%;height:auto;aspect-ratio:2/1;border-radius:10px;border:.5px solid #2f3440;cursor:crosshair;margin-bottom:10px;touch-action:manipulation}
+  #mapInfo{min-height:92px;margin-bottom:12px;padding:12px 14px;border-radius:10px;background:#12151c;border:.5px solid var(--line)}
+  #mapInfo .hintline{font-size:13px;color:var(--text-2)}#mapInfo .tag{font:500 10.5px var(--mono);letter-spacing:.1em;color:var(--teal)}
+  #mapInfo h3{font-size:16px;font-weight:600;margin:2px 0 4px}#mapInfo p{font-size:13px;line-height:1.5;color:var(--text-2)}
+  #mapInfo .row{display:flex;gap:8px;margin-top:10px}#mapInfo .row>*{padding:7px 13px;border-radius:8px;font:600 13px var(--font);cursor:pointer;border:.5px solid var(--teal)}
+  #mapInfo .primary{background:var(--teal);color:#06231c}#mapInfo .ghost{color:var(--teal)}
+  #mapList{list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:6px}
+  #mapList button[aria-pressed=true]{border-color:var(--teal)}
+  #mapList li{display:flex;gap:8px;align-items:center}
+  #mapList button{flex:1;display:flex;gap:10px;align-items:center;text-align:left;padding:10px 12px;border-radius:9px;border:.5px solid var(--line);background:#12151c;color:var(--text);font:inherit;cursor:pointer}
+  #mapList button:hover{border-color:var(--teal)}
+  #mapList b{display:block;font-size:14px;font-weight:500}#mapList small{font:500 10.5px var(--mono);color:var(--text-2);letter-spacing:.06em}
+  #mapList .dot{width:10px;height:10px;border-radius:50%;flex:none}
+  #mapList a{font-size:12px;color:var(--teal);padding:8px}
+  #mapClose{margin-top:12px}
+  #loader{position:fixed;z-index:50;inset:0;background:var(--bg);display:flex;flex-direction:column;gap:14px;align-items:center;justify-content:center;transition:opacity .6s}
+  #loader.done{opacity:0;pointer-events:none}
+  #loader .ring{width:46px;height:46px;border-radius:50%;border:2px solid #1e2025;border-top-color:var(--teal);animation:spin 1s linear infinite}
+  #loader span{font:500 12px var(--mono);letter-spacing:.14em;color:var(--text-2)}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .fallback{display:none;position:fixed;z-index:60;inset:0;background:var(--bg);align-items:center;justify-content:center;text-align:center;padding:24px}
+  .no-webgl .fallback{display:flex}
+  .fallback a{display:inline-block;margin-top:14px;padding:10px 16px;border-radius:8px;background:var(--teal);color:#06231c;font-weight:600}
+  noscript .fallback{display:flex}
+  #card{visibility:hidden;transition:transform .35s cubic-bezier(.2,.9,.3,1),visibility 0s .35s}#card.show{visibility:visible;transition:transform .35s cubic-bezier(.2,.9,.3,1),visibility 0s}
+  @media (max-width:560px){.hud{top:56px;left:12px;right:12px;max-width:none}.chip{padding:8px 10px}}
+  @media (max-width:760px){.chip,#card,#controls,#hint,.label,.skip{backdrop-filter:none;-webkit-backdrop-filter:none}.chip,#card,#controls,#hint,.skip{background:rgba(14,16,22,.94)}}
+  @media (prefers-reduced-motion:reduce){#card,#hint,#loader{transition:none}.ring{animation:none}}
+  @media (max-width:560px){.chip.where{display:none}}
+</style>
+</head>
+<body>
+<a class="skip" href="index.html#work">Skip to projects</a>
+<canvas id="world" role="img" aria-label="Interactive 3D globe. Each project is an island. Tap or click to travel. A list of all projects is available through the Map button."></canvas>
+<div id="labels" aria-hidden="true"></div>
+
+<div class="hud">
+  <span class="chip where" aria-live="polite"><b id="here">Home</b></span>
+  <span class="chip" id="mode">On foot</span>
+  <button class="chip" id="rotL" type="button" aria-label="Rotate camera left (Q)">⟲</button>
+  <button class="chip" id="rotR" type="button" aria-label="Rotate camera right (E)">⟳</button>
+  <button class="chip" id="btnHelp" type="button" aria-label="Show controls" aria-expanded="false">?</button>
+  <button class="chip" id="btnMap" type="button" aria-haspopup="dialog">Map · M</button>
+  <a class="chip" href="index.html">Exit</a>
+</div>
+
+<canvas id="mini" aria-label="Minimap. Click a dot to travel there."></canvas>
+<aside id="controls" aria-label="Controls">
+  <h3>Controls</h3>
+  <dl>
+    <dt>Click / tap</dt><dd>travel there</dd>
+    <dt>W A S D</dt><dd>move (arrows too)</dd>
+    <dt>Q / E</dt><dd>rotate camera</dd>
+    <dt>Right-drag</dt><dd>rotate camera</dd>
+    <dt>Two fingers</dt><dd>rotate (touch)</dd>
+    <dt>Scroll</dt><dd>zoom</dd>
+    <dt>F / Space</dt><dd>take off / land</dd>
+    <dt>M</dt><dd>project list</dd>
+    <dt>Enter</dt><dd>open nearby project</dd>
+  </dl>
+</aside>
+<div id="hint">Tap or click to travel. Rotate the view with ⟲ ⟳, Q / E, right-drag or two fingers.</div>
+
+<aside id="card" aria-live="polite">
+  <img id="cardImg" alt="" hidden />
+  <div>
+    <div class="tag" id="cardTag"></div>
+    <h2 id="cardTitle"></h2>
+    <p id="cardBlurb"></p>
+    <a class="go" id="cardGo" href="index.html">Enter country →</a>
+  </div>
+</aside>
+
+<div id="map" role="dialog" aria-modal="true" aria-label="Project map" aria-hidden="true">
+  <div class="box">
+    <h2>Projects</h2>
+    <p class="s">Pick a project on the map. Prefer a list? Use the buttons below.</p>
+    <canvas id="bigmap" role="img" aria-label="World map of all projects. The list below does the same thing."></canvas>
+    <div id="mapInfo" aria-live="polite"></div>
+    <ul id="mapList"></ul>
+    <button class="chip" id="mapClose" type="button">Close</button>
+  </div>
+</div>
+
+<div id="loader" role="status"><div class="ring"></div><span>LOADING WORLD</span></div>
+
+<div class="fallback" role="alert"><div><p>3D view isn't available on this device.</p><a href="index.html#work">Go to projects</a></div></div>
+<noscript><style>#loader{display:none}</style><div class="fallback" role="alert"><div><p>This 3D view needs JavaScript.</p><a href="index.html#work">Go to projects</a></div></div></noscript>
+
+<script>
+  // Show why loading failed instead of spinning forever.
+  (function(){
+    function fail(msg){var l=document.getElementById('loader');if(!l)return;var s=l.querySelector('span');
+      s.textContent='3D VIEW UNAVAILABLE';var d=document.createElement('p');d.style.cssText='max-width:80vw;font:12px monospace;color:#aeb2bc;text-align:center';
+      d.textContent=String(msg);l.appendChild(d);var a=document.createElement('a');a.href='index.html#work';a.textContent='Go to projects';a.style.cssText='color:#5de0c4;font-size:14px';l.appendChild(a);l.querySelector('.ring').style.display='none'}
+    window.addEventListener('error',function(e){console.error(e.message);fail('Something went wrong loading the 3D view. You can skip to the projects instead.')});
+    window.addEventListener('unhandledrejection',function(e){console.error(e.reason);fail('Something went wrong loading the 3D view. You can skip to the projects instead.')});
+    setTimeout(function(){var l=document.getElementById('loader');if(l&&!l.classList.contains('done'))fail('This is taking longer than expected. You can keep waiting, or skip to the projects.')},10000);
+  })();
+</script>
+<script type="module" src="assets/world/world.js"></script>
+</body>
+</html>

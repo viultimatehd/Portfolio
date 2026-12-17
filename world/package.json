@@ -1,0 +1,9 @@
+{
+  "name": "portfolio-world",
+  "private": true,
+  "scripts": {
+    "build": "esbuild src/world.js --bundle --minify --format=esm --outfile=../assets/world/world.js"
+  },
+  "dependencies": { "three": "0.187.0" },
+  "devDependencies": { "esbuild": "^0.25.0" }
+}
