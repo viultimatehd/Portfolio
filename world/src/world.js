@@ -49,9 +49,12 @@ const ALT = { walk: 0, boat: 0.05, plane: 10 };
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // Spread island centres evenly (Fibonacci sphere), home first.
+// Home sits at the bottom-middle of the world map (lon 0, southern latitudes); the other islands fill the remaining Fibonacci slots.
 COUNTRIES.forEach((c, i) => {
-  const n = COUNTRIES.length, y = 1 - (i + 0.5) / n * 2, r = Math.sqrt(1 - y * y);
-  const th = i * Math.PI * (3 - Math.sqrt(5)) + 0.6;
+  const n = COUNTRIES.length;
+  if (c.id === 'home') { const y = -1 + 0.5 / n * 2; c.dir = new Vector3(Math.sqrt(1 - y * y), y, 0); return; }   // east axis is -z, so z = 0 is lon 0
+  const k = i - 1, y = 1 - (k + 0.5) / n * 2, r = Math.sqrt(1 - y * y);
+  const th = k * Math.PI * (3 - Math.sqrt(5)) + 1.96;
   c.dir = new Vector3(Math.cos(th) * r, y, Math.sin(th) * r).normalize();
 });
 
@@ -490,7 +493,7 @@ const upEvt = (e) => { pts.delete(e.pointerId); if (e.pointerId === down) down =
 canvas.addEventListener('pointerup', upEvt); canvas.addEventListener('pointercancel', upEvt);
 canvas.addEventListener('wheel', (e) => { e.preventDefault(); camZoom = MathUtils.clamp(camZoom * (1 + e.deltaY * 0.001), 0.6, 1.8); }, { passive: false });
 // on-screen rotate buttons (hold)
-for (const [id, dir] of [['#rotL', -1], ['#rotR', 1]]) {
+for (const [id, dir] of [['#rotL', 1], ['#rotR', -1]]) {
   const b = $(id), stop = () => { camSpin = 0; };
   b.addEventListener('pointerdown', (e) => { e.preventDefault(); camSpin = dir; });
   ['pointerup', 'pointerleave', 'pointercancel'].forEach((n) => b.addEventListener(n, stop));
@@ -504,8 +507,8 @@ addEventListener('keydown', (e) => {
   if (ui.map.classList.contains('open')) { trapFocus(e); return; }
   const t = e.target, onControl = t && t.closest && t.closest('button,a,input,select,textarea');
   if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) { if (onControl && k.startsWith('arrow')) return; keys.add(k); e.preventDefault(); }
-  else if (k === 'q') camSpin = -1;
-  else if (k === 'e') camSpin = 1;
+  else if (k === 'q') camSpin = 1;
+  else if (k === 'e') camSpin = -1;
   else if (k === 'f' || (k === ' ' && !onControl)) { e.preventDefault(); if (!e.repeat) toggleFly(); }
   else if (k === 'm') toggleMap();
   else if (k === 'enter' && current && !onControl) location.href = current.href;
