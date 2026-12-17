@@ -22,7 +22,9 @@ const QS = new URLSearchParams(location.search);
 const HOLO = QS.get('style') === 'holo';
 const CLASSIC = QS.get('style') === 'classic';   // ?style=classic: the original flat low-poly look
 const MIX = !HOLO && !CLASSIC;                   // default: soft diorama islands with neon Tron accents
-const BLOOM = !CLASSIC && QS.get('bloom') !== '0';
+// Bloom is the costliest effect: off by default on weak devices (few cores, little memory, small high-DPR screens); ?bloom=1 forces it on, ?bloom=0 off.
+const WEAK = (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4 || (innerWidth < 700 && devicePixelRatio >= 3);
+const BLOOM = !CLASSIC && (QS.get('bloom') === '1' || (QS.get('bloom') !== '0' && !WEAK));
 if (HOLO) document.body.classList.add('holo');
 if (MIX) document.body.classList.add('mix');
 const TEAL = new Color('#5de0c4'), VIOLET = new Color('#9a92ef');
@@ -322,7 +324,10 @@ const seaUniforms = { uTime: { value: 0 }, uSun: { value: new Vector3(0, 1, 0) }
           col = mix(col, cFoam, clamp(bands * 0.55 + line * 0.9, 0.0, 1.0));
           // faint neon grid + slow scan sweep
           vec2 ll = vec2(uv.x * 72.0, uv.y * 36.0);
-          vec2 f = min(fwidth(ll), vec2(0.2)); vec2 gg = abs(fract(ll - 0.5) - 0.5) / f;
+          // line widths from the continuous direction vector, not from the wrapping longitude (no seam at +-180 degrees)
+          float fwv = length(fwidth(vD)), clat = max(sqrt(1.0 - vD.y * vD.y), 0.08);
+          vec2 f = min(vec2(fwv / clat / 6.2831853 * 72.0, fwv / 3.14159265 * 36.0), vec2(0.2));
+          vec2 gg = abs(fract(ll - 0.5) - 0.5) / f;
           float grid = (1.0 - min(min(gg.x, gg.y), 1.0)) * (1.0 - pow(abs(vD.y), 10.0)) * (1.0 - edge);
           float scan = smoothstep(0.97, 1.0, sin(vD.y * 30.0 - t * 0.9) * 0.5 + 0.5);
           col += vec3(0.05, 0.6, 0.75) * grid * 0.16 + vec3(0.2, 0.5, 0.9) * scan * 0.06;
@@ -541,15 +546,15 @@ let freshStart = false;
 for (const k in player.models) { player.root.add(player.models[k]); player.models[k].visible = k === 'walk'; }
 // Detailed player models (Blender): swap in over the simple built-in ones once loaded. The built-ins stay as the fallback.
 if (!HOLO && !CLASSIC) {
-  const upgrade = (key, file) => loader.load('assets/world/models/' + file, (gltf) => {
+  const upgrade = (key, file) => modelLoads.push(new Promise((done) => loader.load('assets/world/models/' + file, (gltf) => {
     const g = player.models[key], find = (n) => gltf.scene.getObjectByName(n);
     const ud = {};
     if (key === 'walk') { ud.body = find('body'); ud.body0 = 0; ud.legL = find('legL'); ud.legR = find('legR'); ud.armL = find('armL'); ud.armR = find('armR'); }
     if (key === 'plane') ud.prop = find('prop');
-    if (key === 'walk' && !ud.body) return;
-    if (key === 'plane' && !ud.prop) return;
-    g.clear(); g.add(gltf.scene); Object.assign(g.userData, ud);
-  }, undefined, () => {});
+    if ((key === 'walk' && !ud.body) || (key === 'plane' && !ud.prop)) return done();
+    g.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });   // free the replaced built-in model
+    g.clear(); g.add(gltf.scene); Object.assign(g.userData, ud); done();
+  }, undefined, () => done())));
   upgrade('walk', 'player_walk.glb'); upgrade('boat', 'player_boat.glb'); upgrade('plane', 'player_plane.glb');
 }
 scene.add(player.root);
@@ -874,14 +879,15 @@ function updateLabels() {
 }
 
 let composer = null;
-if (BLOOM) {
+if (BLOOM) try {
+  if (!renderer.capabilities.isWebGL2 || !(renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float'))) throw new Error('no float render targets');
   const rt = new WebGLRenderTarget(4, 4, { type: HalfFloatType, samples: 4 });   // MSAA so edge lines stay clean
   composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(scene, camera));
   const half = new Vector2(Math.ceil(innerWidth / 2), Math.ceil(innerHeight / 2));   // bloom runs at half resolution: cheap on phones
   composer.addPass(new UnrealBloomPass(half, MIX ? 0.4 : 0.55, 0.4, 0.9));
   composer.addPass(new OutputPass());
-}
+} catch (e) { console.warn('Bloom unavailable, using plain rendering', e); composer = null; }
 function resize() {
   const w = innerWidth, h = innerHeight;
   renderer.setSize(w, h, false);
@@ -1002,12 +1008,12 @@ wireMap(bigmap, null, (h) => { bigHover = h; }, (c, x, y) => {
 selectProject(null);
 
 // test hook (harmless in production)
-window.__world = { player, travelTo, COUNTRIES, heightAt, scene, camera, renderer };
+if (QS.has('debug')) window.__world = { player, travelTo, COUNTRIES, heightAt, scene, camera, renderer };   // test hook, only with ?debug
 
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   step(dt);
-  if (composer) composer.render(); else renderer.render(scene, camera);
+  if (composer) { try { composer.render(); } catch (e) { console.warn('Bloom failed, using plain rendering', e); composer = null; renderer.render(scene, camera); } } else renderer.render(scene, camera);
   updateLabels();
   drawWorld(mini, mctx, false, miniHover, null);
   if (ui.map.classList.contains('open')) { bigHov = drawWorld(bigmap, bctx, true, bigHover, selected); bigmap.style.cursor = bigHov ? 'pointer' : 'crosshair'; }
