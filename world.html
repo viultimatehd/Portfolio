@@ -104,6 +104,16 @@
     #cardMin{display:block;flex:none;min-width:44px;min-height:44px;margin:-6px -6px 0 0;border:0;background:none;color:var(--text-2);font-size:18px;transition:transform .2s}
     #card.min p,#card.min .go{display:none}#card.min #cardMin{transform:rotate(180deg)}
   }
+
+  /* holographic variant: world.html?style=holo */
+  body.holo{--panel:rgba(2,14,20,.62);--line:rgba(93,224,196,.45);--text-2:#9fd9cf}
+  body.holo::after{content:"";position:fixed;inset:0;z-index:60;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(120,255,230,.035) 0 1px,transparent 1px 3px),radial-gradient(ellipse at center,transparent 55%,rgba(0,8,12,.55) 100%)}
+  body.holo .chip,body.holo #card,body.holo #controls,body.holo #hint,body.holo #mini,body.holo .skip,body.holo .label{border:1px solid rgba(93,224,196,.5);border-radius:3px;box-shadow:0 0 10px rgba(93,224,196,.22),inset 0 0 12px rgba(93,224,196,.08);color:#bff5ea;text-shadow:0 0 6px rgba(93,224,196,.6)}
+  body.holo #card{border-radius:3px;clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,14px 100%,0 calc(100% - 14px))}
+  body.holo #card h2,body.holo .chip b{color:#e8fffa;text-shadow:0 0 8px rgba(93,224,196,.8)}
+  body.holo #card .go{border-radius:2px;background:transparent;color:#5de0c4;border:1px solid #5de0c4;box-shadow:0 0 12px rgba(93,224,196,.5);text-shadow:0 0 6px rgba(93,224,196,.8)}
+  body.holo #card .tag,body.holo #controls h3{color:#a79bff;text-shadow:0 0 8px rgba(154,146,239,.8)}
+  body.holo .label{background:rgba(2,14,20,.55)}
   @media (prefers-reduced-motion:reduce){#card,#hint,#loader{transition:none}.ring{animation:none}}
   @media (max-width:560px){.chip.where{display:none}}
 </style>

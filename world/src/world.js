@@ -7,9 +7,21 @@ import {
   CapsuleGeometry, BufferGeometry, Float32BufferAttribute,
   MeshStandardMaterial, MeshBasicMaterial, ShaderMaterial, PointsMaterial,
   Mesh, InstancedMesh, Points, HemisphereLight, DirectionalLight, AmbientLight,
-  BackSide, AdditiveBlending, Raycaster, Vector2, Sphere, RingGeometry, DoubleSide, SRGBColorSpace, ACESFilmicToneMapping, MathUtils,
+  BackSide, AdditiveBlending, Raycaster, Vector2, Sphere, RingGeometry, DoubleSide, SRGBColorSpace, ACESFilmicToneMapping, NoToneMapping, MathUtils,
+  BufferAttribute, LineSegments, EdgesGeometry, LineBasicMaterial, WebGLRenderTarget, HalfFloatType,
 } from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+
+// Style variant: world.html?style=holo renders the whole world as a neon holographic wireframe (bloom: ?bloom=0 turns it off).
+const QS = new URLSearchParams(location.search);
+const HOLO = QS.get('style') === 'holo';
+const BLOOM = HOLO && QS.get('bloom') !== '0';
+if (HOLO) document.body.classList.add('holo');
+const TEAL = new Color('#5de0c4'), VIOLET = new Color('#9a92ef');
 
 // ---------------------------------------------------------------- data
 // Copy mirrors the homepage cards (index.html). Keep it in sync, and keep it honest.
@@ -121,14 +133,35 @@ try {
 }
 canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); document.body.classList.add('no-webgl'); });
 canvas.addEventListener('webglcontextrestored', () => document.body.classList.remove('no-webgl'));
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, HOLO ? (innerWidth < 700 ? 1.25 : 1.5) : 2));
 renderer.outputColorSpace = SRGBColorSpace;
-renderer.toneMapping = ACESFilmicToneMapping;
+renderer.toneMapping = HOLO ? NoToneMapping : ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 
 const scene = new Scene();
-scene.background = new Color('#07080b');
+scene.background = new Color(HOLO ? '#01060a' : '#07080b');
 const camera = new PerspectiveCamera(50, 1, 0.1, 1200);
+
+// Holo look for any mesh tree: near-black fill plus neon edge lines in the mesh's own hue (values >1 so bloom picks them up).
+function holoify(root) {
+  const meshes = [];
+  root.traverse((n) => { if (n.isMesh && !n.userData.holo && !(n.material && n.material.wireframe)) meshes.push(n); });
+  for (const m of meshes) {
+    const old = m.material, hsl = {};
+    const neon = (old.color ? old.color.clone() : TEAL.clone());
+    neon.getHSL(hsl); neon.setHSL(hsl.h, 0.9, 0.62).multiplyScalar(1.7);
+    const glow = old.emissive && old.emissive.getHex() !== 0;
+    m.material = new MeshBasicMaterial({ color: glow ? neon.clone().multiplyScalar(0.28) : '#020b10', transparent: !!old.transparent, opacity: old.opacity ?? 1,
+      polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+    m.userData.holo = true;
+    if (glow) continue;   // emissive blobs (orbs, cores) stay as a soft fill: dense edge lines on them would bloom into a white ball
+    let eg = new EdgesGeometry(m.geometry, 20);
+    if (eg.attributes.position.count > 800) eg = new EdgesGeometry(m.geometry, 70);   // smooth meshes: keep only the hard silhouettes
+    const edges = new LineSegments(eg, new LineBasicMaterial({ color: neon }));
+    edges.userData.holo = true; m.add(edges);
+  }
+  return root;
+}
 
 scene.add(new HemisphereLight('#bfeee4', '#2a2350', 1.1));
 scene.add(new AmbientLight('#ffffff', 0.15));
@@ -172,6 +205,25 @@ scene.add(sun, sun.target);
   }
   geo.setAttribute('color', new Float32BufferAttribute(col, 3));
   geo.computeVertexNormals();
+  if (HOLO) {
+    const bary = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) bary[i * 3 + (i % 3)] = 1;
+    geo.setAttribute('aBary', new BufferAttribute(bary, 3));
+    scene.add(new Mesh(geo, new ShaderMaterial({ vertexColors: true,
+      vertexShader: `attribute vec3 aBary; varying vec3 vB; varying vec3 vC; varying vec3 vN; varying vec3 vV;
+        void main(){ vB = aBary; vC = color; vec4 mv = modelViewMatrix*vec4(position,1.); vN = normalize(normalMatrix*normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }`,
+      fragmentShader: `varying vec3 vB; varying vec3 vC; varying vec3 vN; varying vec3 vV;
+        void main(){
+          float e = min(min(vB.x, vB.y), vB.z), w = fwidth(e) * 1.4;
+          float line = 1.0 - smoothstep(0.0, w, e);
+          vec3 lc = mix(vec3(0.15, 1.0, 0.82), vec3(0.62, 0.52, 1.0), smoothstep(0.0, 0.1, vC.b - vC.g));
+          lc *= mix(1.0, 1.9, step(0.8, vC.r));          // sand: bright shoreline
+          lc *= mix(0.22, 1.0, step(0.2, vC.g));          // sea floor: dim
+          float rim = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.0);
+          vec3 col = vec3(0.004, 0.03, 0.042) + lc * (line * 1.25 + rim * 0.05);
+          gl_FragColor = vec4(col, 1.0);
+        }` })));
+  } else
   scene.add(new Mesh(geo, new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 })));
 }
 
@@ -186,6 +238,19 @@ const seaUniforms = { uTime: { value: 0 } };
        float sw = sin(position.x*0.9 + uTime*1.3) * cos(position.z*0.8 + uTime) * 0.06;
        transformed += normalize(position) * sw;`);
   };
+  if (HOLO) {
+    scene.add(new Mesh(new IcosahedronGeometry(R, 40), new ShaderMaterial({ transparent: true, uniforms: { uTime: seaUniforms.uTime },
+      vertexShader: `varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+      fragmentShader: `uniform float uTime; varying vec3 vD;
+        float grid(vec2 p){ vec2 f = min(fwidth(p), vec2(0.2)); vec2 g = abs(fract(p - 0.5) - 0.5) / f; return 1.0 - min(min(g.x, g.y), 1.0); }
+        void main(){
+          vec2 ll = vec2(atan(vD.z, vD.x + 1e-5) * 11.459, asin(clamp(vD.y, -1.0, 1.0)) * 22.918);   // one cell per 5 degrees
+          float g = grid(ll), g2 = grid(ll * 0.2) ;
+          float scan = smoothstep(0.96, 1.0, sin(vD.y * 40.0 - uTime * 1.2) * 0.5 + 0.5);
+          vec3 col = vec3(0.0, 0.03, 0.05) + vec3(0.03, 0.55, 0.65) * (g * 0.28 + g2 * 0.6) * (1.0 - pow(abs(vD.y), 10.0)) + vec3(0.3, 0.5, 1.0) * scan * 0.18;
+          gl_FragColor = vec4(min(col, vec3(2.0)), 0.88);
+        }` })));
+  } else
   scene.add(new Mesh(new IcosahedronGeometry(R, 40), mat));
 }
 
@@ -196,7 +261,7 @@ scene.add(new Mesh(new SphereGeometry(R * 1.32, 48, 48), new ShaderMaterial({
     void main(){ vec4 mv = modelViewMatrix*vec4(position,1.); vN = normalize(normalMatrix*normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }`,
   fragmentShader: `varying vec3 vN; varying vec3 vV;
     void main(){ float f = pow(1.0 - abs(dot(vN, vV)), 3.0); vec3 c = mix(vec3(0.36,0.88,0.77), vec3(0.6,0.57,0.94), f);
-      gl_FragColor = vec4(c, f*0.55); }`,
+      gl_FragColor = vec4(c, f*${HOLO ? '0.3' : '0.55'}); }`,
 })));
 
 // helper: place an object on the surface at direction d, facing along tangent f
@@ -217,9 +282,10 @@ function anyTangent(up) {
   const treeGeo = new ConeGeometry(0.42, 1.3, 6); treeGeo.translate(0, 0.9, 0);
   const trunkGeo = new CylinderGeometry(0.09, 0.12, 0.4, 5); trunkGeo.translate(0, 0.2, 0);
   const rockGeo = new IcosahedronGeometry(0.35, 0);
-  const trees = new InstancedMesh(treeGeo, new MeshStandardMaterial({ color: '#2f9a78', flatShading: true }), 900);
-  const trunks = new InstancedMesh(trunkGeo, new MeshStandardMaterial({ color: '#6b4a3a', flatShading: true }), 900);
-  const rocks = new InstancedMesh(rockGeo, new MeshStandardMaterial({ color: '#7d78a3', flatShading: true }), 260);
+  const WF = (c, o) => new MeshBasicMaterial({ color: c, wireframe: true, transparent: true, opacity: o });
+  const trees = new InstancedMesh(treeGeo, HOLO ? WF(new Color('#1fe0b8').multiplyScalar(1.6), 0.9) : new MeshStandardMaterial({ color: '#2f9a78', flatShading: true }), 900);
+  const trunks = new InstancedMesh(trunkGeo, HOLO ? WF('#0d4b52', 0.7) : new MeshStandardMaterial({ color: '#6b4a3a', flatShading: true }), 900);
+  const rocks = new InstancedMesh(rockGeo, HOLO ? WF(new Color('#9a92ef').multiplyScalar(1.5), 0.9) : new MeshStandardMaterial({ color: '#7d78a3', flatShading: true }), 260);
   const o = new Object3D(); let nt = 0, nr = 0, tries = 0;
   while ((nt < 900 || nr < 260) && tries++ < 50000) {
     const d = new Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
@@ -238,7 +304,7 @@ function anyTangent(up) {
 // clouds: one InstancedMesh (single draw call); the parent Group drifts slowly
 const clouds = new Group();
 {
-  const mat = new MeshStandardMaterial({ color: '#e9ecff', flatShading: true, roughness: 1, transparent: true, opacity: 0.92 });
+  const mat = HOLO ? new MeshBasicMaterial({ color: '#7d78ff', wireframe: true, transparent: true, opacity: 0.28 }) : new MeshStandardMaterial({ color: '#e9ecff', flatShading: true, roughness: 1, transparent: true, opacity: 0.92 });
   const NC = 28, puffs3 = []; for (let i = 0; i < NC; i++) puffs3.push(3 + (i % 3));
   const total = puffs3.reduce((x, y) => x + y, 0), inst = new InstancedMesh(new IcosahedronGeometry(1, 0), mat, total);
   const o = new Object3D(), cg = new Object3D(); let n = 0;
@@ -274,6 +340,7 @@ function loadLandmark(c, holder) {
         else if (nm.startsWith('rock_')) fns.push((t) => { n.rotation.z = rz + Math.sin(t * 0.9) * 0.8; });
         if (nm.startsWith('wire_') && n.isMesh) n.material = new MeshBasicMaterial({ color: '#5de0c4', wireframe: true, transparent: true, opacity: 0.9 });
       });
+      if (HOLO) holoify(gltf.scene);
       holder.add(gltf.scene); resolve();
     }, undefined, () => { // fallback if a model is missing: a simple glowing ring
       holder.add(new Mesh(new TorusGeometry(1.5, 0.16, 8, 28), new MeshStandardMaterial({ color: c.color, emissive: c.color, emissiveIntensity: 1.2 })));
@@ -290,7 +357,7 @@ for (const c of COUNTRIES) {
   const ring = new Group(); loadLandmark(c, ring);
   ring.position.y = 0.2; ring.scale.setScalar(c.hero ? 2.5 : 1.7);
   const plinth = new Mesh(new CylinderGeometry(c.hero ? 6.5 : 4.4, c.hero ? 7 : 4.9, 0.3, 8), new MeshStandardMaterial({ color: '#27414a', flatShading: true }));
-  plinth.position.y = 0.1;
+  plinth.position.y = 0.1; if (HOLO) holoify(plinth);
   const beam = new Mesh(new CylinderGeometry(c.hero ? 0.2 : 0.08, c.hero ? 0.2 : 0.08, c.hero ? 70 : 22, 6, 1, true), new MeshBasicMaterial({ color: col, transparent: true, opacity: 0.35, blending: AdditiveBlending, depthWrite: false }));
   beam.position.y = c.hero ? 36 : 12;
   g.add(plinth, ring, beam);
@@ -345,7 +412,7 @@ const player = {
   target: null,            // unit direction the player is travelling to
   goal: null,              // country to announce on arrival (map shortcut)
   root: new Group(),
-  models: { walk: makeWalker(), boat: makeBoat(), plane: makePlane() },
+  models: HOLO ? { walk: holoify(makeWalker()), boat: holoify(makeBoat()), plane: holoify(makePlane()) } : { walk: makeWalker(), boat: makeBoat(), plane: makePlane() },
 };
 let freshStart = false;
 // spawn a little way off the Home plaza, facing the gate
@@ -685,9 +752,19 @@ function updateLabels() {
   }
 }
 
+let composer = null;
+if (BLOOM) {
+  const rt = new WebGLRenderTarget(4, 4, { type: HalfFloatType, samples: 4 });   // MSAA so edge lines stay clean
+  composer = new EffectComposer(renderer, rt);
+  composer.addPass(new RenderPass(scene, camera));
+  const half = new Vector2(Math.ceil(innerWidth / 2), Math.ceil(innerHeight / 2));   // bloom runs at half resolution: cheap on phones
+  composer.addPass(new UnrealBloomPass(half, 0.55, 0.45, 0.85));
+  composer.addPass(new OutputPass());
+}
 function resize() {
   const w = innerWidth, h = innerHeight;
   renderer.setSize(w, h, false);
+  if (composer) composer.setSize(w, h);
   camera.aspect = w / h;
   camera.fov = w < h ? 70 : 55;
   camera.updateProjectionMatrix();
@@ -804,12 +881,12 @@ wireMap(bigmap, null, (h) => { bigHover = h; }, (c, x, y) => {
 selectProject(null);
 
 // test hook (harmless in production)
-window.__world = { player, travelTo, COUNTRIES, heightAt };
+window.__world = { player, travelTo, COUNTRIES, heightAt, scene, camera };
 
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   step(dt);
-  renderer.render(scene, camera);
+  if (composer) composer.render(); else renderer.render(scene, camera);
   updateLabels();
   drawWorld(mini, mctx, false, miniHover, null);
   if (ui.map.classList.contains('open')) { bigHov = drawWorld(bigmap, bctx, true, bigHover, selected); bigmap.style.cursor = bigHov ? 'pointer' : 'crosshair'; }
