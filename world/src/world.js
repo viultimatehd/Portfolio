@@ -9,6 +9,7 @@ import {
   Mesh, InstancedMesh, Points, HemisphereLight, DirectionalLight, AmbientLight,
   BackSide, AdditiveBlending, Raycaster, Vector2, RingGeometry, DoubleSide, SRGBColorSpace, ACESFilmicToneMapping, MathUtils,
 } from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 // ---------------------------------------------------------------- data
 // Copy mirrors the homepage cards (index.html). Keep it in sync, and keep it honest.
@@ -236,95 +237,31 @@ const clouds = new Group();
 }
 
 
-// ---------------------------------------------------------------- project landmarks (procedural, low-poly)
-const mat = (c, o = {}) => new MeshStandardMaterial({ color: c, flatShading: true, roughness: 0.7, ...o });
-const glow = (c, i = 1.2, o = {}) => new MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: i, flatShading: true, ...o });
-const add = (g, geo, m, x = 0, y = 0, z = 0) => { const o = new Mesh(geo, m); o.position.set(x, y, z); g.add(o); return o; };
-const TEAL = '#5de0c4', VIOLET = '#9a92ef', WHITE = '#f4f5f7', STEEL = '#8a90a0', DARK = '#2b3140';
-
-function makeLandmark(id) {
-  const g = new Group(), anim = [];
-  if (id === 'home') {            // little house with a flag
-    add(g, new BoxGeometry(2, 1.3, 1.7), mat(WHITE), 0, 1.0, 0);
-    const roof = add(g, new ConeGeometry(1.7, 1.1, 4), mat(VIOLET), 0, 2.2, 0); roof.rotation.y = Math.PI / 4;
-    add(g, new BoxGeometry(0.4, 0.7, 0.05), mat(DARK), 0, 0.7, 0.86);
-    add(g, new BoxGeometry(0.4, 0.35, 0.05), glow(TEAL), 0.6, 1.2, 0.86);
-    add(g, new CylinderGeometry(0.04, 0.04, 1.8, 5), mat(STEEL), 1.3, 1.1, -0.5);
-    const flag = add(g, new BoxGeometry(0.7, 0.4, 0.04), glow(TEAL, 0.9), 1.65, 1.85, -0.5);
-    anim.push((t) => { flag.rotation.y = Math.sin(t * 3) * 0.25; });
-  } else if (id === 'e1game') {   // hydrofoil racer
-    const boat = new Group(); g.add(boat);
-    add(boat, new BoxGeometry(2.6, 0.4, 0.9), mat(WHITE), 0, 1.5, 0);
-    const bow = add(boat, new ConeGeometry(0.45, 1.0, 4), mat(WHITE), 1.8, 1.5, 0); bow.rotation.z = -Math.PI / 2; bow.rotation.x = Math.PI / 4; bow.scale.set(1, 1, 0.6);
-    add(boat, new BoxGeometry(1.4, 0.08, 0.95), glow(TEAL, 1), -0.1, 1.74, 0);
-    add(boat, new SphereGeometry(0.4, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2), mat(VIOLET), -0.5, 1.7, 0);
-    for (const x of [0.9, -0.9]) { add(boat, new BoxGeometry(0.1, 0.9, 0.1), mat(STEEL), x, 0.9, 0); add(boat, new BoxGeometry(0.5, 0.05, 1.4), mat(STEEL), x, 0.45, 0); }
-    anim.push((t) => { boat.position.y = Math.sin(t * 2) * 0.12; boat.rotation.z = Math.sin(t * 1.5) * 0.04; });
-  } else if (id === 'shatterfall') { // crystal shards on a hex base
-    add(g, new CylinderGeometry(1.9, 2.1, 0.3, 6), mat(DARK), 0, 0.4, 0);
-    const sh = new Group(); g.add(sh);
-    [[0, 0, 2.8, 0], [0.9, 0.3, 2.0, 0.35], [-0.9, -0.2, 2.2, -0.4], [0.2, -1.0, 1.5, 0.2], [-0.3, 1.0, 1.7, -0.25]].forEach(([x, z, h, tilt], i) => {
-      const c = add(sh, new ConeGeometry(0.42, h, 5), glow(i % 2 ? TEAL : VIOLET, 0.5, { transparent: true, opacity: 0.92 }), x, 0.55 + h / 2, z);
-      c.rotation.z = tilt; c.rotation.x = tilt * 0.6;
+// ---------------------------------------------------------------- project landmarks (low-poly GLBs modelled in Blender, assets/world/models)
+// Node names drive animation: spin_{slow|mid|fast}_* rotate about up, bob_* float, wag_* sway, rock_* rock, wire_* render as wireframe.
+const SPIN = { slow: 0.3, mid: 0.9, fast: 2.5 };
+const loader = new GLTFLoader();
+const modelLoads = [];
+function loadLandmark(c, holder) {
+  const fns = [];
+  holder.userData.anim = (t) => fns.forEach((f) => f(t));
+  modelLoads.push(new Promise((resolve) => {
+    loader.load('assets/world/models/' + c.id + '.glb', (gltf) => {
+      gltf.scene.traverse((n) => {
+        const nm = n.name || '', by = n.position.y, rz = n.rotation.z, ry = n.rotation.y, ph = nm.length;
+        let m;
+        if ((m = nm.match(/^spin_(slow|mid|fast)_/))) { const sp = SPIN[m[1]]; fns.push((t) => { n.rotation.y = ry + t * sp; }); }
+        else if (nm.startsWith('bob_')) fns.push((t) => { n.position.y = by + Math.sin(t * 2 + ph) * 0.12; });
+        else if (nm.startsWith('wag_')) fns.push((t) => { n.rotation.y = ry + Math.sin(t * 3) * 0.25; });
+        else if (nm.startsWith('rock_')) fns.push((t) => { n.rotation.z = rz + Math.sin(t * 0.9) * 0.8; });
+        if (nm.startsWith('wire_') && n.isMesh) n.material = new MeshBasicMaterial({ color: '#5de0c4', wireframe: true, transparent: true, opacity: 0.9 });
+      });
+      holder.add(gltf.scene); resolve();
+    }, undefined, () => { // fallback if a model is missing: a simple glowing ring
+      holder.add(new Mesh(new TorusGeometry(1.5, 0.16, 8, 28), new MeshStandardMaterial({ color: c.color, emissive: c.color, emissiveIntensity: 1.2 })));
+      holder.children[0].position.y = 1.7; resolve();
     });
-    const bits = [];
-    for (let i = 0; i < 4; i++) bits.push(add(g, new IcosahedronGeometry(0.16, 0), glow(VIOLET, 1.2), 0, 3, 0));
-    anim.push((t) => { sh.rotation.y = t * 0.3; bits.forEach((b, i) => { const a = t * 0.9 + i * 1.57; b.position.set(Math.cos(a) * 1.7, 2.3 + Math.sin(t * 2 + i) * 0.3, Math.sin(a) * 1.7); b.rotation.y = t * 2; }); });
-  } else if (id === 'arapp') {    // table-top with an AR race hologram and a phone
-    add(g, new BoxGeometry(2.6, 0.18, 1.7), mat('#6b4a3a'), 0, 1.1, 0);
-    for (const [x, z] of [[1.1, 0.65], [-1.1, 0.65], [1.1, -0.65], [-1.1, -0.65]]) add(g, new BoxGeometry(0.16, 0.9, 0.16), mat('#4a3328'), x, 0.6, z);
-    const track = add(g, new TorusGeometry(0.7, 0.05, 6, 28), glow(TEAL, 1.2, { transparent: true, opacity: 0.8 }), 0, 1.5, 0); track.rotation.x = Math.PI / 2; track.scale.set(1.5, 1, 1);
-    const racer = add(g, new ConeGeometry(0.1, 0.3, 4), glow(VIOLET, 1.5), 0, 1.5, 0);
-    const phone = add(g, new BoxGeometry(0.8, 1.3, 0.06), mat(DARK), 0, 2.9, 0.1);
-    add(phone, new BoxGeometry(0.7, 1.15, 0.02), glow(VIOLET, 0.6), 0, 0, 0.04);
-    anim.push((t) => { const a = t * 1.4; racer.position.set(Math.cos(a) * 1.05, 1.5, Math.sin(a) * 0.7); racer.rotation.z = -a - Math.PI / 2 + 0.0; racer.rotation.x = Math.PI / 2; track.rotation.z = Math.sin(t) * 0.05; phone.position.y = 2.9 + Math.sin(t * 1.6) * 0.12; phone.rotation.y = Math.sin(t * 0.8) * 0.3; });
-  } else if (id === 'helmsman') { // warship bridge with radar and helm
-    add(g, new BoxGeometry(3.4, 0.6, 1.3), mat(STEEL), 0, 0.8, 0);
-    const bow = add(g, new ConeGeometry(0.65, 1.1, 4), mat(STEEL), 2.25, 0.8, 0); bow.rotation.z = -Math.PI / 2; bow.rotation.x = Math.PI / 4; bow.scale.set(1, 1, 0.55);
-    add(g, new BoxGeometry(1.3, 0.9, 1.0), mat('#a2a8b8'), -0.3, 1.55, 0);
-    add(g, new BoxGeometry(1.34, 0.28, 1.04), glow(TEAL, 0.8), -0.3, 1.7, 0);
-    add(g, new CylinderGeometry(0.05, 0.05, 1.2, 5), mat(DARK), -0.3, 2.5, 0);
-    const radar = add(g, new BoxGeometry(1.0, 0.08, 0.2), mat(VIOLET), -0.3, 3.1, 0);
-    add(g, new BoxGeometry(0.5, 0.3, 0.5), mat(DARK), 1.0, 1.25, 0);
-    const wheel = new Group(); wheel.position.set(1.0, 1.9, 0);
-    wheel.add(new Mesh(new TorusGeometry(0.38, 0.05, 6, 16), mat('#c9a15c')));
-    for (let i = 0; i < 4; i++) { const sp = add(wheel, new BoxGeometry(0.8, 0.05, 0.05), mat('#c9a15c')); sp.rotation.z = i * Math.PI / 4; }
-    g.add(wheel);
-    anim.push((t) => { radar.rotation.y = t * 2.5; wheel.rotation.z = Math.sin(t * 0.9) * 0.8; });
-  } else if (id === 'openworld') { // mountains, tower, trees
-    add(g, new ConeGeometry(1.6, 2.8, 6), mat('#6f6a8f'), -0.8, 1.7, -0.3);
-    add(g, new ConeGeometry(1.1, 2.0, 6), mat('#7d78a3'), 0.9, 1.3, -0.6);
-    add(g, new ConeGeometry(0.5, 0.7, 6), mat(WHITE), -0.8, 2.8, -0.3);
-    add(g, new CylinderGeometry(0.3, 0.38, 1.6, 6), mat('#a2a8b8'), 0.7, 1.0, 0.9);
-    add(g, new ConeGeometry(0.45, 0.6, 6), mat(VIOLET), 0.7, 2.1, 0.9);
-    for (const [x, z] of [[-1.5, 1], [-0.7, 1.3], [0.1, 1.2], [-2, 0.2]]) { add(g, new ConeGeometry(0.28, 0.8, 5), mat('#2f9a78'), x, 0.7, z); }
-    const pin = add(g, new ConeGeometry(0.16, 0.5, 4), glow(TEAL, 1.5), 0, 3.6, 0.2); pin.rotation.x = Math.PI;
-    anim.push((t) => { pin.position.y = 3.5 + Math.sin(t * 2.4) * 0.15; pin.rotation.y = t * 2; });
-  } else if (id === 'mocap') {    // performer with tracking markers and orbiting cameras
-    add(g, new CapsuleGeometry(0.28, 0.8, 4, 8), mat(DARK), 0, 1.4, 0);
-    add(g, new SphereGeometry(0.26, 10, 8), mat(WHITE), 0, 2.4, 0);
-    for (const s2 of [-1, 1]) {
-      const arm = add(g, new CylinderGeometry(0.08, 0.08, 1.1, 5), mat(DARK), s2 * 0.75, 1.85, 0); arm.rotation.z = s2 * 1.15;
-      add(g, new CylinderGeometry(0.1, 0.1, 0.9, 5), mat(DARK), s2 * 0.2, 0.55, 0);
-      add(g, new SphereGeometry(0.1, 6, 5), glow(TEAL, 1.6), s2 * 1.18, 2.15, 0);
-      add(g, new SphereGeometry(0.1, 6, 5), glow(TEAL, 1.6), s2 * 0.2, 1.0, 0.1);
-    }
-    add(g, new SphereGeometry(0.1, 6, 5), glow(TEAL, 1.6), 0, 2.4, 0.26);
-    const rig = new Group(); g.add(rig);
-    add(rig, new TorusGeometry(2.0, 0.04, 5, 32), mat(STEEL), 0, 2.2, 0).rotation.x = Math.PI / 2;
-    for (let i = 0; i < 3; i++) { const a = i * 2.094; const cam = add(rig, new BoxGeometry(0.4, 0.28, 0.3), glow(VIOLET, 0.8), Math.cos(a) * 2, 2.2, Math.sin(a) * 2); cam.rotation.y = -a + Math.PI / 2; }
-    anim.push((t) => { rig.rotation.y = t * 0.5; });
-  } else if (id === 'archviz') {  // city blocks with an AR wireframe overlay
-    [[-1.1, -0.4, 1.0, 1.8, 1.0], [0.1, -0.5, 1.1, 3.0, 1.1], [1.3, -0.2, 0.9, 2.1, 0.9], [-0.5, 0.9, 1.0, 1.3, 0.9], [0.9, 1.0, 1.1, 1.0, 0.9]].forEach(([x, z, w, h, d], i) => {
-      add(g, new BoxGeometry(w, h, d), mat(i === 1 ? '#7c88a6' : '#a2a8b8'), x, 0.3 + h / 2, z);
-    });
-    const plan = add(g, new BoxGeometry(1.4, 2.4, 1.4), new MeshBasicMaterial({ color: TEAL, wireframe: true, transparent: true, opacity: 0.9 }), 0.1, 3.0 + 0.0, -0.5);
-    plan.position.y = 4.3;
-    add(g, new BoxGeometry(0.9, 0.05, 0.9), glow(TEAL, 1, { transparent: true, opacity: 0.5 }), 0.1, 3.9, -0.5);
-    anim.push((t) => { plan.rotation.y = t * 0.6; plan.position.y = 4.3 + Math.sin(t * 1.8) * 0.12; });
-  }
-  g.userData.anim = (t) => anim.forEach((f) => f(t));
-  return g;
+  }));
 }
 
 // landmarks: a model + beacon on each island plaza
@@ -332,7 +269,7 @@ const gates = [];
 for (const c of COUNTRIES) {
   const g = new Group(), base = R + groundAt(c.dir);
   const col = new Color(c.color);
-  const ring = makeLandmark(c.id);
+  const ring = new Group(); loadLandmark(c, ring);
   ring.position.y = 0.2; ring.scale.setScalar(1.7);
   const plinth = new Mesh(new CylinderGeometry(4.4, 4.9, 0.3, 8), new MeshStandardMaterial({ color: '#27414a', flatShading: true }));
   plinth.position.y = 0.1;
@@ -637,7 +574,7 @@ function step(dt) {
 
   if (marker.visible) { marker.userData.t += dt; const k = 1 + Math.sin(marker.userData.t * 6) * 0.15; marker.scale.set(k * VS, k * VS, k * VS); }
   for (const gt of gates) {
-    gt.ring.userData.anim(time);
+    gt.ring.userData.anim && gt.ring.userData.anim(time);
     gt.beam.material.opacity = 0.25 + Math.sin(time * 2 + gt.c.dir.x * 5) * 0.1;
   }
   if (!REDUCED) clouds.rotation.y += dt * 0.012;
@@ -694,70 +631,74 @@ addEventListener('resize', resize);
 resize();
 
 
-// ---------------------------------------------------------------- minimap (azimuthal equidistant, centred on the player, rotates with the camera)
+// ---------------------------------------------------------------- world map (equirectangular "unwrapped" globe, north-up)
 const mini = $('#mini'), mctx = mini.getContext('2d');
+const MW = 300, MH = 150, miniDpr = Math.min(devicePixelRatio, 2);
 let miniHover = null;
-const miniDpr = Math.min(devicePixelRatio, 2);
-function miniSize() { const s = mini.clientWidth; if (mini.width !== s * miniDpr) { mini.width = s * miniDpr; mini.height = s * miniDpr; } return s; }
-function miniBasis() {
-  const p = player, f = tmp.copy(camRef).negate();                    // screen-up on the map = camera forward
-  return { f: f.clone(), r: new Vector3().crossVectors(f, p.up).normalize() };
+const toXY = (d) => [(Math.atan2(d.z, d.x) / Math.PI + 1) / 2 * MW, (0.5 - Math.asin(MathUtils.clamp(d.y, -1, 1)) / Math.PI) * MH];
+const fromXY = (x, y) => { const lon = (x / MW * 2 - 1) * Math.PI, lat = (0.5 - y / MH) * Math.PI; return new Vector3(Math.cos(lat) * Math.cos(lon), Math.sin(lat), Math.cos(lat) * Math.sin(lon)); };
+// land mask, sampled once from the same height function the globe uses
+const landCanvas = document.createElement('canvas'); landCanvas.width = 240; landCanvas.height = 120;
+{
+  const lc = landCanvas.getContext('2d'), img = lc.createImageData(240, 120), v = new Vector3();
+  for (let j = 0; j < 120; j++) for (let i = 0; i < 240; i++) {
+    const h = heightAt(v.copy(fromXY((i + 0.5) / 240 * MW, (j + 0.5) / 120 * MH))), o = (j * 240 + i) * 4;
+    const land = h > 0.15, hi = h > 1.6;
+    img.data[o] = land ? (hi ? 120 : 63) : 14; img.data[o + 1] = land ? (hi ? 150 : 174) : 34; img.data[o + 2] = land ? (hi ? 140 : 140) : 46; img.data[o + 3] = 255;
+  }
+  lc.putImageData(img, 0, 0);
 }
-function miniPos(d, B, rad) {
-  const ang = Math.acos(MathUtils.clamp(d.dot(player.up), -1, 1));
-  tmp2.copy(d).sub(tmp.copy(player.up).multiplyScalar(d.dot(player.up)));
-  const l = tmp2.length(); if (l < 1e-6) return [0, 0];
-  tmp2.multiplyScalar(1 / l);
-  const k = (ang / Math.PI) * rad;
-  return [tmp2.dot(B.r) * k, -tmp2.dot(B.f) * k];
-}
+function sizeMini() { if (mini.width !== MW * miniDpr) { mini.width = MW * miniDpr; mini.height = MH * miniDpr; } }
 function drawMini() {
-  const s = miniSize(), rad = s / 2 - 6, B = miniBasis();
-  mctx.setTransform(miniDpr, 0, 0, miniDpr, 0, 0);
-  mctx.clearRect(0, 0, s, s);
-  mctx.translate(s / 2, s / 2);
-  mctx.fillStyle = 'rgba(14,16,22,.82)'; mctx.beginPath(); mctx.arc(0, 0, rad + 4, 0, 7); mctx.fill();
-  mctx.strokeStyle = '#23262d'; mctx.lineWidth = 1;
-  for (const f of [1, 0.66, 0.33]) { mctx.beginPath(); mctx.arc(0, 0, rad * f, 0, 7); mctx.stroke(); }
-  mctx.strokeStyle = '#2f3440'; mctx.beginPath(); mctx.arc(0, 0, rad + 4, 0, 7); mctx.stroke();
+  sizeMini();
+  const k = mini.clientWidth / MW;                      // CSS scale (smaller on phones)
+  mctx.setTransform(miniDpr * k, 0, 0, miniDpr * k, 0, 0);
+  mctx.imageSmoothingEnabled = true;
+  mctx.drawImage(landCanvas, 0, 0, MW, MH);
+  mctx.strokeStyle = 'rgba(160,180,200,.12)'; mctx.lineWidth = 0.5; mctx.beginPath();
+  for (let i = 1; i < 6; i++) { mctx.moveTo(i * MW / 6, 0); mctx.lineTo(i * MW / 6, MH); }
+  for (let j = 1; j < 3; j++) { mctx.moveTo(0, j * MH / 3); mctx.lineTo(MW, j * MH / 3); }
+  mctx.stroke();
+  const p = player;
+  if (p.target) {                                        // route preview along the great circle
+    mctx.strokeStyle = '#5de0c4'; mctx.lineWidth = 1.2; mctx.setLineDash([3, 3]); mctx.beginPath();
+    const ang = p.up.angleTo(p.target), ax = tmp.crossVectors(p.up, p.target).normalize(); let px = null;
+    if (ax.lengthSq() > 0.5) for (let i = 0; i <= 40; i++) {
+      const [x, y] = toXY(tmp2.copy(p.up).applyAxisAngle(ax, ang * i / 40));
+      if (px === null || Math.abs(x - px) > MW / 2) mctx.moveTo(x, y); else mctx.lineTo(x, y); px = x;
+    }
+    mctx.stroke(); mctx.setLineDash([]);
+    const [tx, ty] = toXY(p.target); mctx.beginPath(); mctx.arc(tx, ty, 4, 0, 7); mctx.stroke();
+  }
   let hov = null, hovD = 1e9;
   for (const c of COUNTRIES) {
-    const [x, y] = miniPos(c.dir, B, rad);
-    mctx.fillStyle = c.color; mctx.globalAlpha = c === current ? 1 : 0.85;
-    mctx.beginPath(); mctx.arc(x, y, c === current ? 6 : 4.2, 0, 7); mctx.fill();
-    if (c === current) { mctx.strokeStyle = '#fff'; mctx.lineWidth = 1.5; mctx.stroke(); }
-    mctx.globalAlpha = 1;
-    if (miniHover) { const d = Math.hypot(x - miniHover.x, y - miniHover.y); if (d < 11 && d < hovD) { hov = c; hovD = d; } }
+    const [x, y] = toXY(c.dir);
+    mctx.fillStyle = c.color; mctx.beginPath(); mctx.arc(x, y, c === current ? 5 : 3.6, 0, 7); mctx.fill();
+    mctx.strokeStyle = c === current ? '#fff' : 'rgba(7,8,11,.8)'; mctx.lineWidth = c === current ? 1.5 : 1; mctx.stroke();
     c._mx = x; c._my = y;
+    if (miniHover) { const d = Math.hypot(x - miniHover.x / k, y - miniHover.y / k); if (d < 9 && d < hovD) { hov = c; hovD = d; } }
   }
-  if (player.target) {
-    const [x, y] = miniPos(player.target, B, rad);
-    mctx.strokeStyle = TEAL; mctx.lineWidth = 1.5; mctx.beginPath(); mctx.arc(x, y, 5, 0, 7); mctx.stroke();
-  }
-  // player arrow
-  const hx = player.fwd.dot(B.r), hy = -player.fwd.dot(B.f), a = Math.atan2(hx, -hy);
-  mctx.save(); mctx.rotate(a); mctx.fillStyle = '#fff'; mctx.beginPath(); mctx.moveTo(0, -7); mctx.lineTo(5, 5); mctx.lineTo(0, 2.5); mctx.lineTo(-5, 5); mctx.closePath(); mctx.fill(); mctx.restore();
-  if (hov) {
-    mctx.font = '500 11px JetBrains Mono, monospace'; mctx.textAlign = 'center';
-    const w = mctx.measureText(hov.name).width + 12, ty = Math.min(rad - 8, Math.max(-rad + 14, hov._my - 12));
-    mctx.fillStyle = 'rgba(7,8,11,.92)'; mctx.fillRect(Math.max(-s / 2 + w / 2 + 2, Math.min(s / 2 - w / 2 - 2, hov._mx)) - w / 2, ty - 11, w, 16);
-    mctx.fillStyle = '#f4f5f7'; mctx.fillText(hov.name, Math.max(-s / 2 + w / 2 + 2, Math.min(s / 2 - w / 2 - 2, hov._mx)), ty + 1);
+  // player marker, pointing along its heading
+  const [x1, y1] = toXY(p.up), [x2, y2] = toXY(tmp.copy(p.up).addScaledVector(p.fwd, 0.04).normalize());
+  let dx = x2 - x1; if (dx > MW / 2) dx -= MW; else if (dx < -MW / 2) dx += MW;
+  mctx.save(); mctx.translate(x1, y1); mctx.rotate(Math.atan2(dx, -(y2 - y1))); mctx.fillStyle = '#fff'; mctx.strokeStyle = '#07080b'; mctx.lineWidth = 1;
+  mctx.beginPath(); mctx.moveTo(0, -6); mctx.lineTo(4.2, 4); mctx.lineTo(0, 1.8); mctx.lineTo(-4.2, 4); mctx.closePath(); mctx.fill(); mctx.stroke(); mctx.restore();
+  const lab = hov || (current ? current : null);
+  if (lab) {
+    mctx.font = '500 9.5px JetBrains Mono, monospace'; mctx.textAlign = 'center';
+    const w = mctx.measureText(lab.name).width + 10, cx = Math.max(w / 2 + 2, Math.min(MW - w / 2 - 2, lab._mx)), cy = lab._my > 22 ? lab._my - 10 : lab._my + 17;
+    mctx.fillStyle = 'rgba(7,8,11,.92)'; mctx.fillRect(cx - w / 2, cy - 9, w, 13);
+    mctx.fillStyle = '#f4f5f7'; mctx.fillText(lab.name, cx, cy + 1);
   }
 }
-mini.addEventListener('pointermove', (e) => { const r = mini.getBoundingClientRect(); miniHover = { x: e.clientX - r.left - r.width / 2, y: e.clientY - r.top - r.height / 2 }; });
+mini.addEventListener('pointermove', (e) => { const r = mini.getBoundingClientRect(); miniHover = { x: e.clientX - r.left, y: e.clientY - r.top }; });
 mini.addEventListener('pointerleave', () => { miniHover = null; });
-mini.addEventListener('pointerdown', (e) => {          // tap the map to travel there
-  e.stopPropagation();
-  const r = mini.getBoundingClientRect(), rad = r.width / 2 - 6;
-  const x = (e.clientX - r.left - r.width / 2) / rad, y = (e.clientY - r.top - r.height / 2) / rad, l = Math.hypot(x, y);
-  if (l > 1.04) return;
-  const B = miniBasis(), ang = Math.min(l, 1) * Math.PI;
-  // nearest country dot wins if the tap is close to one
-  let hit = null, hd = 14;
-  for (const c of COUNTRIES) { const d = Math.hypot(c._mx - x * rad, c._my - y * rad); if (d < hd) { hd = d; hit = c; } }
-  if (hit) { travelTo(hit.dir); return; }
-  const t = new Vector3().addScaledVector(B.r, x / (l || 1)).addScaledVector(B.f, -y / (l || 1)).normalize();
-  travelTo(new Vector3().copy(player.up).multiplyScalar(Math.cos(ang)).addScaledVector(t, Math.sin(ang)));
+mini.addEventListener('pointerdown', (e) => {          // click / tap the map to travel there
+  e.stopPropagation(); e.preventDefault();
+  const r = mini.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * MW, y = (e.clientY - r.top) / r.height * MH;
+  let hit = null, hd = 11;
+  for (const c of COUNTRIES) { const d = Math.hypot(c._mx - x, c._my - y); if (d < hd) { hd = d; hit = c; } }
+  travelTo(hit ? hit.dir : fromXY(x, y));
 });
 
 // test hook (harmless in production)
@@ -773,4 +714,5 @@ function frame(now) {
   drawMini();
   requestAnimationFrame(frame);
 }
-requestAnimationFrame((t) => { last = t; frame(t); ui.loader.classList.add('done'); document.body.classList.add('ready'); });
+requestAnimationFrame((t) => { last = t; frame(t); });
+Promise.race([Promise.all(modelLoads), new Promise((r) => setTimeout(r, 8000))]).then(() => { ui.loader.classList.add('done'); document.body.classList.add('ready'); });
