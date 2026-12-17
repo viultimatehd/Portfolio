@@ -84,7 +84,7 @@
   .hero h1{font-size:clamp(28px,4.4vw,46px);font-weight:600;line-height:1.18;max-width:680px;letter-spacing:-0.01em}
   .hero p.lede{margin-top:26px;max-width:520px;color:var(--text-2);font-size:16px}
   .cta-row{display:flex;gap:12px;margin-top:26px;flex-wrap:wrap;align-items:center}
-  .btn-world{font-size:16px;padding:14px 28px;font-weight:600;box-shadow:0 0 0 0 rgba(93,224,196,.5);animation:pulse 2.6s infinite}
+  .btn-world{font-size:16px;padding:14px 28px;font-weight:600;box-shadow:0 0 0 0 rgba(93,224,196,.5);animation:pulse 2.6s 3}
   .btn-world:hover{animation:none;box-shadow:0 6px 26px rgba(93,224,196,.35)}
   .btn-link{font-size:14px;color:var(--text-2);text-decoration:underline;text-underline-offset:4px;padding:11px 8px}
   .btn-link:hover{color:var(--text)}
@@ -100,10 +100,11 @@
   .orb{transform-box:view-box;transform-origin:110px 110px;animation:spin 9s linear infinite}
   @keyframes mer{0%{transform:scaleX(1)}50%{transform:scaleX(.03)}100%{transform:scaleX(1)}}
   @keyframes isl{from{transform:translateX(-10px)}to{transform:translateX(10px)}}
+  .hero.offscreen .mer,.hero.offscreen .isl,.hero.offscreen .orb{animation-play-state:paused}
   @keyframes spin{to{transform:rotate(360deg)}}
   @keyframes pulse{70%{box-shadow:0 0 0 14px rgba(93,224,196,0)}100%{box-shadow:0 0 0 0 rgba(93,224,196,0)}}
   @media (prefers-reduced-motion:reduce){.mer,.isl,.orb,.btn-world{animation:none}.portal{transition:none}}
-  @media (max-width:1000px){.portal{position:relative;right:auto;top:auto;transform:none;margin:-20px auto 36px}.portal:hover{transform:scale(1.03)}.portal svg{width:170px;height:170px}.hero-inner{padding-bottom:40px}}
+  @media (max-width:1100px){.portal{position:relative;right:auto;top:auto;transform:none;margin:-20px auto 36px}.portal:hover{transform:scale(1.03)}.portal svg{width:170px;height:170px}.hero-inner{padding-bottom:40px}}
   .btn{font-size:14px;padding:11px 22px;border-radius:var(--radius);transition:.15s;cursor:pointer}
   .btn-primary{background:var(--teal);color:#07120f;font-weight:500;border:0.5px solid var(--teal)}
   .btn-primary:hover{filter:brightness(1.08)}
@@ -200,7 +201,7 @@
       <a href="assets/Ben-Jeffreys-CV.pdf" target="_blank" rel="noopener">CV</a>
       <a href="#contact" class="contact">Contact</a>
     </nav>
-    <button class="menu-btn" id="menuBtn" aria-label="Toggle menu">&#9776;</button>
+    <button class="menu-btn" id="menuBtn" aria-label="Toggle menu" aria-expanded="false" aria-controls="navlinks">&#9776;</button>
   </div>
 </header>
 
@@ -226,7 +227,7 @@
       <p class="lede">XR designer working across AR, VR and physical space. I designed difficulty and encounters for a co-op survival game, led design on a VR ship's-bridge trainer built for Royal Navy training, and own the AR companion app for the UIM E1 world championship. A theatre background means I design for the room as well as the screen. First-Class BSc in VR/AR, TIGA Graduate of the Year finalist, now at Badass Studios.</p>
     </div>
     <!-- Gateway: animated globe preview, links to the 3D world -->
-    <a class="portal" href="world.html" aria-label="Enter the 3D world: an interactive globe of my projects">
+    <a class="portal" href="world.html" tabindex="-1" aria-label="Enter the world: an interactive 3D globe of my projects">
       <svg viewBox="0 0 220 220" width="220" height="220" role="img" aria-hidden="true">
         <defs>
           <radialGradient id="pg" cx="35%" cy="30%" r="80%"><stop offset="0" stop-color="#2d8a7a"/><stop offset=".55" stop-color="#14424a"/><stop offset="1" stop-color="#0b1a24"/></radialGradient>
@@ -426,8 +427,13 @@
   // mobile menu toggle
   var btn = document.getElementById('menuBtn');
   var links = document.getElementById('navlinks');
-  btn.addEventListener('click', function(){ links.classList.toggle('open'); });
-  links.addEventListener('click', function(e){ if(e.target.tagName==='A') links.classList.remove('open'); });
+  function setMenu(o){ links.classList.toggle('open', o); btn.setAttribute('aria-expanded', String(o)); }
+  btn.addEventListener('click', function(){ setMenu(!links.classList.contains('open')); });
+  links.addEventListener('click', function(e){ if(e.target.tagName==='A') setMenu(false); });
+  // hero: honour reduced motion (pause the background video) and pause the globe animation when off-screen
+  var hero = document.querySelector('.hero'), hv = hero && hero.querySelector('video');
+  if (hv && window.matchMedia('(prefers-reduced-motion: reduce)').matches) { hv.removeAttribute('autoplay'); hv.pause(); }
+  if (hero && 'IntersectionObserver' in window) new IntersectionObserver(function(es){ hero.classList.toggle('offscreen', !es[0].isIntersecting); }).observe(hero);
 </script>
 </body>
 </html>
