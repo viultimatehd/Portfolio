@@ -82,8 +82,28 @@
   .hero-inner{position:relative;padding:90px 40px 80px}
   .eyebrow{font-family:var(--mono);font-size:12px;letter-spacing:0.18em;color:var(--teal);margin-bottom:18px}
   .hero h1{font-size:clamp(28px,4.4vw,46px);font-weight:600;line-height:1.18;max-width:680px;letter-spacing:-0.01em}
-  .hero p.lede{margin-top:22px;max-width:520px;color:var(--text-2);font-size:16px}
-  .cta-row{display:flex;gap:12px;margin-top:34px;flex-wrap:wrap}
+  .hero p.lede{margin-top:26px;max-width:520px;color:var(--text-2);font-size:16px}
+  .cta-row{display:flex;gap:12px;margin-top:26px;flex-wrap:wrap;align-items:center}
+  .btn-world{font-size:16px;padding:14px 28px;font-weight:600;box-shadow:0 0 0 0 rgba(93,224,196,.5);animation:pulse 2.6s infinite}
+  .btn-world:hover{animation:none;box-shadow:0 6px 26px rgba(93,224,196,.35)}
+  .btn-link{font-size:14px;color:var(--text-2);text-decoration:underline;text-underline-offset:4px;padding:11px 8px}
+  .btn-link:hover{color:var(--text)}
+  .world-note{margin-top:14px;font-size:13px;color:var(--text-3);max-width:420px}
+  .portal{position:absolute;right:56px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;transition:transform .25s}
+  .portal:hover{transform:translateY(-50%) scale(1.05)}
+  .portal svg{filter:drop-shadow(0 0 28px rgba(93,224,196,.25))}
+  .portal-label{font-family:var(--mono);font-size:11px;letter-spacing:.2em;color:var(--teal)}
+  .portal:focus-visible,.btn:focus-visible{outline:2px solid var(--violet);outline-offset:4px}
+  .mer{transform-box:fill-box;transform-origin:center;animation:mer 8s linear infinite}
+  .m2{animation-delay:-2s}.m3{animation-delay:-4s}.m4{animation-delay:-6s}
+  .isl{animation:isl 8s ease-in-out infinite alternate}
+  .orb{transform-box:view-box;transform-origin:110px 110px;animation:spin 9s linear infinite}
+  @keyframes mer{0%{transform:scaleX(1)}50%{transform:scaleX(.03)}100%{transform:scaleX(1)}}
+  @keyframes isl{from{transform:translateX(-10px)}to{transform:translateX(10px)}}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  @keyframes pulse{70%{box-shadow:0 0 0 14px rgba(93,224,196,0)}100%{box-shadow:0 0 0 0 rgba(93,224,196,0)}}
+  @media (prefers-reduced-motion:reduce){.mer,.isl,.orb,.btn-world{animation:none}.portal{transition:none}}
+  @media (max-width:1000px){.portal{position:relative;right:auto;top:auto;transform:none;margin:-20px auto 36px}.portal:hover{transform:scale(1.03)}.portal svg{width:170px;height:170px}.hero-inner{padding-bottom:40px}}
   .btn{font-size:14px;padding:11px 22px;border-radius:var(--radius);transition:.15s;cursor:pointer}
   .btn-primary{background:var(--teal);color:#07120f;font-weight:500;border:0.5px solid var(--teal)}
   .btn-primary:hover{filter:brightness(1.08)}
@@ -175,6 +195,7 @@
     <a class="brand" href="index.html">Ben Jeffreys</a>
     <nav class="nav-links" id="navlinks">
       <a href="#work">Work</a>
+      <a href="world.html">3D world</a>
       <a href="#about">About</a>
       <a href="assets/Ben-Jeffreys-CV.pdf" target="_blank" rel="noopener">CV</a>
       <a href="#contact" class="contact">Contact</a>
@@ -196,12 +217,33 @@
     <div class="hero-inner">
       <p class="eyebrow">XR DESIGNER · IMMERSIVE EXPERIENCE DESIGN</p>
       <h1>Designing immersive experiences people play together — then testing and rebuilding them until they land.</h1>
-      <p class="lede">XR designer working across AR, VR and physical space. I designed difficulty and encounters for a co-op survival game, led design on a VR ship's-bridge trainer built for Royal Navy training, and own the AR companion app for the UIM E1 world championship. A theatre background means I design for the room as well as the screen. First-Class BSc in VR/AR, TIGA Graduate of the Year finalist, now at Badass Studios.</p>
       <div class="cta-row">
-        <a class="btn btn-primary" href="#work">View work</a>
+        <a class="btn btn-primary btn-world" href="world.html">Explore the world <span aria-hidden="true">&rarr;</span></a>
         <a class="btn btn-ghost" href="#contact">Get in touch</a>
+        <a class="btn-link" href="#work">Skip to projects</a>
       </div>
+      <p class="world-note">An interactive 3D globe: every project is an island. Tap or click to travel by foot, boat or plane.</p>
+      <p class="lede">XR designer working across AR, VR and physical space. I designed difficulty and encounters for a co-op survival game, led design on a VR ship's-bridge trainer built for Royal Navy training, and own the AR companion app for the UIM E1 world championship. A theatre background means I design for the room as well as the screen. First-Class BSc in VR/AR, TIGA Graduate of the Year finalist, now at Badass Studios.</p>
     </div>
+    <!-- Gateway: animated globe preview, links to the 3D world -->
+    <a class="portal" href="world.html" aria-label="Enter the 3D world: an interactive globe of my projects">
+      <svg viewBox="0 0 220 220" width="220" height="220" role="img" aria-hidden="true">
+        <defs>
+          <radialGradient id="pg" cx="35%" cy="30%" r="80%"><stop offset="0" stop-color="#2d8a7a"/><stop offset=".55" stop-color="#14424a"/><stop offset="1" stop-color="#0b1a24"/></radialGradient>
+          <clipPath id="pc"><circle cx="110" cy="110" r="84"/></clipPath>
+        </defs>
+        <circle cx="110" cy="110" r="100" fill="none" stroke="#5de0c4" stroke-opacity=".12"/>
+        <circle cx="110" cy="110" r="84" fill="url(#pg)" stroke="#5de0c4" stroke-opacity=".5"/>
+        <g clip-path="url(#pc)" fill="none" stroke="#5de0c4" stroke-opacity=".28">
+          <ellipse class="mer m1" cx="110" cy="110" rx="84" ry="84"/><ellipse class="mer m2" cx="110" cy="110" rx="84" ry="84"/>
+          <ellipse class="mer m3" cx="110" cy="110" rx="84" ry="84"/><ellipse class="mer m4" cx="110" cy="110" rx="84" ry="84"/>
+          <ellipse cx="110" cy="110" rx="84" ry="26"/><ellipse cx="110" cy="76" rx="70" ry="14"/><ellipse cx="110" cy="144" rx="70" ry="14"/>
+        </g>
+        <g class="isl"><circle cx="86" cy="92" r="6" fill="#5de0c4"/><circle cx="132" cy="100" r="5" fill="#9a92ef"/><circle cx="108" cy="132" r="7" fill="#5de0c4"/><circle cx="150" cy="130" r="4" fill="#9a92ef"/><circle cx="74" cy="128" r="4" fill="#9a92ef"/></g>
+        <g transform="rotate(-24 110 110)"><g transform="translate(0 110) scale(1 .3) translate(0 -110)"><g class="orb"><ellipse cx="110" cy="110" rx="104" ry="104" fill="none" stroke="#9a92ef" stroke-opacity=".35" stroke-dasharray="3 5"/><circle cx="214" cy="110" r="7" fill="#f4f5f7"/></g></g></g>
+      </svg>
+      <span class="portal-label">ENTER THE WORLD</span>
+    </a>
   </section>
 
   <!-- ============ SHOWREEL ============ -->
