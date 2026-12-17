@@ -8,19 +8,21 @@ import {
   MeshStandardMaterial, MeshBasicMaterial, ShaderMaterial, PointsMaterial,
   Mesh, InstancedMesh, Points, HemisphereLight, DirectionalLight, AmbientLight,
   BackSide, AdditiveBlending, Raycaster, Vector2, Sphere, RingGeometry, DoubleSide, SRGBColorSpace, ACESFilmicToneMapping, NoToneMapping, MathUtils,
-  BufferAttribute, LineSegments, EdgesGeometry, LineBasicMaterial, WebGLRenderTarget, HalfFloatType,
+  BufferAttribute, DataTexture, RedFormat, UnsignedByteType, LinearFilter, RepeatWrapping, ClampToEdgeWrapping, LineSegments, EdgesGeometry, LineBasicMaterial, WebGLRenderTarget, HalfFloatType,
 } from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 // Style variant: world.html?style=holo renders the whole world as a neon holographic wireframe (bloom: ?bloom=0 turns it off).
 const QS = new URLSearchParams(location.search);
 const HOLO = QS.get('style') === 'holo';
-const MIX = QS.get('style') === 'mix';   // ?style=mix: soft diorama islands with neon Tron accents
-const BLOOM = (HOLO || MIX) && QS.get('bloom') !== '0';
+const CLASSIC = QS.get('style') === 'classic';   // ?style=classic: the original flat low-poly look
+const MIX = !HOLO && !CLASSIC;                   // default: soft diorama islands with neon Tron accents
+const BLOOM = !CLASSIC && QS.get('bloom') !== '0';
 if (HOLO) document.body.classList.add('holo');
 if (MIX) document.body.classList.add('mix');
 const TEAL = new Color('#5de0c4'), VIOLET = new Color('#9a92ef');
@@ -111,6 +113,7 @@ function heightAt(d) {
     const hills = smooth(0, 0.45, t) * (PEAK + n2 * 1.6 + (1 - plateau) * Math.max(0, n) * 3.2);
     h = Math.max(h, SEA_FLOOR + (PEAK - SEA_FLOOR) * smooth(0, 0.35, t) + (hills - PEAK) * (1 - plateau) * smooth(0.1, 0.4, t));
   }
+  if (h > 0) h += (vnoise(d.x * 38, d.y * 38 + 7, d.z * 38) - 0.5) * 0.24 * smooth(0.05, 0.9, h);   // fine surface detail on land only
   return h;
 }
 const groundAt = (d) => Math.max(heightAt(d), 0);
@@ -192,7 +195,8 @@ scene.add(sun, sun.target);
 
 // land: displaced icosphere, flat shaded, coloured by height
 {
-  const geo = new IcosahedronGeometry(1, 60);
+  let geo = new IcosahedronGeometry(1, MIX ? 56 : 60);
+  if (MIX) { geo.deleteAttribute('normal'); geo.deleteAttribute('uv'); geo = mergeVertices(geo); }   // indexed, so normals can be smooth
   const pos = geo.attributes.position, col = [], d = new Vector3(), c = new Color();
   const sand = new Color(MIX ? '#f2e2b4' : '#e6d3a3'), grass = new Color(MIX ? '#5cd0a2' : '#3fae8c'), grass2 = new Color(MIX ? '#3fb59c' : '#2d8a7a'),
         rock = new Color(MIX ? '#8d86bf' : '#6f6a8f'), floor = new Color(MIX ? '#12405c' : '#1b3550');
@@ -203,6 +207,20 @@ scene.add(sun, sun.target);
     let h = hCache.get(key); if (h === undefined) { h = heightAt(d); hCache.set(key, h); }
     pos.setXYZ(i, d.x * (R + h), d.y * (R + h), d.z * (R + h));
   }
+  if (MIX) {
+    // smooth per-vertex colour ramp (sea floor, sand, two greens, rock) with a little noise so the ground isn't flat
+    const ramp = new Color();
+    for (let i = 0; i < pos.count; i++) {
+      d.fromBufferAttribute(pos, i); const h = d.length() - R; d.normalize();
+      const nz = vnoise(d.x * 26, d.y * 26 + 4, d.z * 26) - 0.5;
+      ramp.copy(floor).lerp(sand, smooth(-0.5, 0.05, h))
+        .lerp(grass, smooth(0.25, 0.75, h + nz * 0.25))
+        .lerp(grass2, smooth(1.0, 2.0, h + nz * 0.5))
+        .lerp(rock, smooth(2.0, 3.2, h + nz * 0.6));
+      ramp.multiplyScalar(0.94 + nz * 0.16);
+      col.push(ramp.r, ramp.g, ramp.b);
+    }
+  } else
   // colour per face (average height) for a clean low-poly look
   for (let i = 0; i < pos.count; i += 3) {
     let h = 0;
@@ -236,62 +254,103 @@ scene.add(sun, sun.target);
         }` })));
   } else
   {
-    const landMat = new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 });
+    const landMat = new MeshStandardMaterial({ vertexColors: true, flatShading: !MIX, roughness: 0.95 });
     if (MIX) {
-      // soft solid islands + a glowing neon coastline and faint circuit-style facet edges
-      const bary = new Float32Array(pos.count * 3);
-      for (let i = 0; i < pos.count; i++) bary[i * 3 + (i % 3)] = 1;
-      geo.setAttribute('aBary', new BufferAttribute(bary, 3));
+      // soft smooth-shaded islands + a thin glowing neon coastline
       landMat.onBeforeCompile = (s) => {
-        s.vertexShader = 'attribute vec3 aBary; varying vec3 vB; varying float vH;\n' + s.vertexShader.replace('#include <begin_vertex>',
-          `#include <begin_vertex>\n vB = aBary; vH = length(position) - ${R.toFixed(1)};`);
-        s.fragmentShader = 'varying vec3 vB; varying float vH;\n' + s.fragmentShader.replace('#include <emissivemap_fragment>',
+        s.vertexShader = 'varying float vH;\n' + s.vertexShader.replace('#include <begin_vertex>',
+          `#include <begin_vertex>\n vH = length(position) - ${R.toFixed(1)};`);
+        s.fragmentShader = 'varying float vH;\n' + s.fragmentShader.replace('#include <emissivemap_fragment>',
           `#include <emissivemap_fragment>
-           float eMin = min(min(vB.x, vB.y), vB.z), eW = fwidth(eMin) * 1.3;
-           float facet = (1.0 - smoothstep(0.0, eW, eMin)) * smoothstep(-0.2, 0.3, vH);
-           float coast = 1.0 - smoothstep(0.0, 0.22, abs(vH - 0.12) * 1.4);
-           totalEmissiveRadiance += vec3(0.1, 0.9, 0.75) * (coast * 1.0) + vec3(0.1, 0.5, 0.45) * facet * 0.16;`);
+           float coast = 1.0 - smoothstep(0.0, 0.2, abs(vH - 0.1) * 1.5);
+           totalEmissiveRadiance += vec3(0.1, 0.9, 0.75) * coast * 0.9;`);
       };
     }
     scene.add(new Mesh(geo, landMat));
   }
 }
 
-// sea: translucent sphere with a gentle swell in the vertex shader
-const seaUniforms = { uTime: { value: 0 } };
+// sea: classic = translucent swell sphere. Default = opaque animated water shader (waves, fresnel, sun glint, shoreline foam, faint neon grid)
+const seaUniforms = { uTime: { value: 0 }, uSun: { value: new Vector3(0, 1, 0) } };
 {
-  const mat = new MeshStandardMaterial({ color: MIX ? '#0c5a7c' : '#1e8fa3', transparent: true, opacity: MIX ? 0.9 : 0.78, roughness: 0.35, metalness: 0.1, flatShading: true });
-  mat.onBeforeCompile = (s) => {
-    s.uniforms.uTime = seaUniforms.uTime;
-    if (MIX) {   // faint neon grid on the water, with a slow scan sweep
-      s.vertexShader = s.vertexShader.replace('void main() {', 'varying vec3 vD;\nvoid main() {').replace('#include <begin_vertex>', '#include <begin_vertex>\n vD = normalize(position);');
-      s.fragmentShader = 'varying vec3 vD; uniform float uTime;\n' + s.fragmentShader.replace('#include <emissivemap_fragment>',
-        `#include <emissivemap_fragment>
-         vec2 ll = vec2(atan(vD.z, vD.x + 1e-5) * 11.459, asin(clamp(vD.y, -1.0, 1.0)) * 22.918);
-         vec2 f = min(fwidth(ll), vec2(0.2)); vec2 gg = abs(fract(ll - 0.5) - 0.5) / f;
-         float grid = (1.0 - min(min(gg.x, gg.y), 1.0)) * (1.0 - pow(abs(vD.y), 10.0));
-         float scan = smoothstep(0.97, 1.0, sin(vD.y * 30.0 - uTime * 0.9) * 0.5 + 0.5);
-         totalEmissiveRadiance += vec3(0.05, 0.55, 0.7) * grid * 0.15 + vec3(0.2, 0.5, 0.9) * scan * 0.07;`);
+  if (MIX) {
+    // low-res height map of the world (equirectangular) so the water shader knows where the shore is
+    const W = 512, H = 256, data = new Uint8Array(W * H), dd = new Vector3();
+    for (let y = 0; y < H; y++) {
+      const lat = ((y + 0.5) / H - 0.5) * Math.PI, cl = Math.cos(lat), sl = Math.sin(lat);
+      for (let x = 0; x < W; x++) {
+        const lon = ((x + 0.5) / W - 0.5) * Math.PI * 2;
+        dd.set(cl * Math.cos(lon), sl, -cl * Math.sin(lon));
+        data[y * W + x] = Math.round(MathUtils.clamp((heightAt(dd) + 1.4) / 5.9, 0, 1) * 255);
+      }
     }
-    s.vertexShader = 'uniform float uTime;\n' + s.vertexShader.replace('#include <begin_vertex>',
-      `#include <begin_vertex>
-       float sw = sin(position.x*0.9 + uTime*1.3) * cos(position.z*0.8 + uTime) * 0.06;
-       transformed += normalize(position) * sw;`);
-  };
-  if (HOLO) {
-    scene.add(new Mesh(new IcosahedronGeometry(R, 40), new ShaderMaterial({ transparent: true, uniforms: { uTime: seaUniforms.uTime },
-      vertexShader: `varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-      fragmentShader: `uniform float uTime; varying vec3 vD;
-        float grid(vec2 p){ vec2 f = min(fwidth(p), vec2(0.2)); vec2 g = abs(fract(p - 0.5) - 0.5) / f; return 1.0 - min(min(g.x, g.y), 1.0); }
+    const tex = new DataTexture(data, W, H, RedFormat, UnsignedByteType);
+    tex.magFilter = tex.minFilter = LinearFilter; tex.wrapS = RepeatWrapping; tex.wrapT = ClampToEdgeWrapping; tex.generateMipmaps = false; tex.needsUpdate = true;
+    scene.add(new Mesh(new IcosahedronGeometry(R, 40), new ShaderMaterial({
+      uniforms: { uTime: seaUniforms.uTime, uSun: seaUniforms.uSun, uMap: { value: tex },
+        cDeep: { value: new Color('#06304f') }, cShallow: { value: new Color('#1ab5c0') }, cSky: { value: new Color('#7fd8ff') }, cFoam: { value: new Color('#eafffb') } },
+      vertexShader: `uniform float uTime; varying vec3 vD; varying vec3 vP;
         void main(){
-          vec2 ll = vec2(atan(vD.z, vD.x + 1e-5) * 11.459, asin(clamp(vD.y, -1.0, 1.0)) * 22.918);   // one cell per 5 degrees
-          float g = grid(ll), g2 = grid(ll * 0.2) ;
-          float scan = smoothstep(0.96, 1.0, sin(vD.y * 40.0 - uTime * 1.2) * 0.5 + 0.5);
-          vec3 col = vec3(0.0, 0.03, 0.05) + vec3(0.03, 0.55, 0.65) * (g * 0.28 + g2 * 0.6) * (1.0 - pow(abs(vD.y), 10.0)) + vec3(0.3, 0.5, 1.0) * scan * 0.18;
-          gl_FragColor = vec4(min(col, vec3(2.0)), 0.88);
+          vD = normalize(position); vec3 p = position;
+          float sw = sin(p.x*0.55 + uTime*1.1) * sin(p.z*0.5 + uTime*0.9) * 0.09 + sin((p.x+p.y)*0.8 + uTime*1.6) * 0.05;
+          p += vD * sw; vP = p;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+        }`,
+      fragmentShader: `uniform float uTime; uniform vec3 uSun; uniform sampler2D uMap; uniform vec3 cDeep, cShallow, cSky, cFoam; varying vec3 vD; varying vec3 vP;
+        void main(){
+          vec3 N0 = normalize(vD);
+          vec3 T = normalize(cross(N0, abs(N0.y) < 0.95 ? vec3(0.,1.,0.) : vec3(1.,0.,0.))), B = cross(N0, T);
+          float t = uTime;
+          // small ripples: gradient of a few travelling sines
+          float gx = cos(vP.x*2.3 + t*1.7)*0.5 + cos((vP.x+vP.z)*3.1 - t*1.3)*0.35, gz = cos(vP.z*2.1 - t*1.5)*0.5 + cos((vP.z-vP.y)*2.8 + t*1.1)*0.35;
+          vec3 N = normalize(N0 + (T*gx + B*gz) * 0.07);
+          vec3 V = normalize(cameraPosition - vP), L = normalize(uSun);
+          // shore: sample the world height map
+          vec2 uv = vec2(atan(-vD.z, vD.x) / 6.2831853 + 0.5, asin(clamp(vD.y, -1.0, 1.0)) / 3.14159265 + 0.5);
+          float h = texture2D(uMap, uv).r * 5.9 - 1.4;
+          float shallow = smoothstep(-1.38, -0.25, h);
+          vec3 col = mix(cDeep, cShallow, pow(shallow, 1.6));
+          float diff = 0.55 + 0.45 * max(dot(N, L), 0.0);
+          col *= diff;
+          float fr = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+          col = mix(col, cSky, fr * 0.4);
+          vec3 R = reflect(-L, N); col += vec3(1.0, 0.95, 0.85) * pow(max(dot(R, V), 0.0), 90.0) * 0.9;
+          // shoreline foam: a solid line at the water's edge plus a few lapping bands
+          float edge = smoothstep(-0.55, 0.0, h);
+          float bands = smoothstep(0.55, 0.9, sin(h * 17.0 - t * 1.3 + sin(vP.x * 0.8 + vP.z * 0.7) * 1.4) * 0.5 + 0.5) * edge * (1.0 - smoothstep(-0.02, 0.1, h));
+          float line = smoothstep(-0.16, -0.02, h) * (1.0 - smoothstep(0.0, 0.12, h));
+          col = mix(col, cFoam, clamp(bands * 0.55 + line * 0.9, 0.0, 1.0));
+          // faint neon grid + slow scan sweep
+          vec2 ll = vec2(uv.x * 72.0, uv.y * 36.0);
+          vec2 f = min(fwidth(ll), vec2(0.2)); vec2 gg = abs(fract(ll - 0.5) - 0.5) / f;
+          float grid = (1.0 - min(min(gg.x, gg.y), 1.0)) * (1.0 - pow(abs(vD.y), 10.0)) * (1.0 - edge);
+          float scan = smoothstep(0.97, 1.0, sin(vD.y * 30.0 - t * 0.9) * 0.5 + 0.5);
+          col += vec3(0.05, 0.6, 0.75) * grid * 0.16 + vec3(0.2, 0.5, 0.9) * scan * 0.06;
+          gl_FragColor = vec4(col, 1.0);
         }` })));
-  } else
-  scene.add(new Mesh(new IcosahedronGeometry(R, 40), mat));
+  } else {
+    const mat = new MeshStandardMaterial({ color: '#1e8fa3', transparent: true, opacity: 0.78, roughness: 0.35, metalness: 0.1, flatShading: true });
+    mat.onBeforeCompile = (s) => {
+      s.uniforms.uTime = seaUniforms.uTime;
+      s.vertexShader = 'uniform float uTime;\n' + s.vertexShader.replace('#include <begin_vertex>',
+        `#include <begin_vertex>
+         float sw = sin(position.x*0.9 + uTime*1.3) * cos(position.z*0.8 + uTime) * 0.06;
+         transformed += normalize(position) * sw;`);
+    };
+    if (HOLO) {
+      scene.add(new Mesh(new IcosahedronGeometry(R, 40), new ShaderMaterial({ transparent: true, uniforms: { uTime: seaUniforms.uTime },
+        vertexShader: `varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+        fragmentShader: `uniform float uTime; varying vec3 vD;
+          float grid(vec2 p){ vec2 f = min(fwidth(p), vec2(0.2)); vec2 g = abs(fract(p - 0.5) - 0.5) / f; return 1.0 - min(min(g.x, g.y), 1.0); }
+          void main(){
+            vec2 ll = vec2(atan(vD.z, vD.x + 1e-5) * 11.459, asin(clamp(vD.y, -1.0, 1.0)) * 22.918);
+            float g = grid(ll), g2 = grid(ll * 0.2) ;
+            float scan = smoothstep(0.96, 1.0, sin(vD.y * 40.0 - uTime * 1.2) * 0.5 + 0.5);
+            vec3 col = vec3(0.0, 0.03, 0.05) + vec3(0.03, 0.55, 0.65) * (g * 0.28 + g2 * 0.6) * (1.0 - pow(abs(vD.y), 10.0)) + vec3(0.3, 0.5, 1.0) * scan * 0.18;
+            gl_FragColor = vec4(min(col, vec3(2.0)), 0.88);
+          }` })));
+    } else scene.add(new Mesh(new IcosahedronGeometry(R, 40), mat));
+  }
 }
 
 // atmosphere glow
@@ -456,7 +515,7 @@ const player = {
   target: null,            // unit direction the player is travelling to
   goal: null,              // country to announce on arrival (map shortcut)
   root: new Group(),
-  models: HOLO || MIX ? { walk: holoify(makeWalker()), boat: holoify(makeBoat()), plane: holoify(makePlane()) } : { walk: makeWalker(), boat: makeBoat(), plane: makePlane() },
+  models: HOLO ? { walk: holoify(makeWalker()), boat: holoify(makeBoat()), plane: holoify(makePlane()) } : { walk: makeWalker(), boat: makeBoat(), plane: makePlane() },
 };
 let freshStart = false;
 // spawn a little way off the Home plaza, facing the gate
@@ -480,6 +539,19 @@ let freshStart = false;
   }
 }
 for (const k in player.models) { player.root.add(player.models[k]); player.models[k].visible = k === 'walk'; }
+// Detailed player models (Blender): swap in over the simple built-in ones once loaded. The built-ins stay as the fallback.
+if (!HOLO && !CLASSIC) {
+  const upgrade = (key, file) => loader.load('assets/world/models/' + file, (gltf) => {
+    const g = player.models[key], find = (n) => gltf.scene.getObjectByName(n);
+    const ud = {};
+    if (key === 'walk') { ud.body = find('body'); ud.body0 = 0; ud.legL = find('legL'); ud.legR = find('legR'); ud.armL = find('armL'); ud.armR = find('armR'); }
+    if (key === 'plane') ud.prop = find('prop');
+    if (key === 'walk' && !ud.body) return;
+    if (key === 'plane' && !ud.prop) return;
+    g.clear(); g.add(gltf.scene); Object.assign(g.userData, ud);
+  }, undefined, () => {});
+  upgrade('walk', 'player_walk.glb'); upgrade('boat', 'player_boat.glb'); upgrade('plane', 'player_plane.glb');
+}
 scene.add(player.root);
 
 // tap marker
@@ -740,7 +812,11 @@ function step(dt) {
   const m = p.models[p.mode]; m.scale.setScalar(s * VS);
   if (p.mode === 'walk') {
     const mv = Math.min(1, p.speed / SPEED.walk);
-    m.userData.body.position.y = 0.6 + Math.abs(Math.sin(time * 11)) * 0.12 * mv;
+    m.userData.body.position.y = (m.userData.body0 ?? 0.6) + Math.abs(Math.sin(time * 11)) * 0.1 * mv;
+    if (m.userData.legL) {
+      const sw = Math.sin(time * 11) * 0.75 * mv;
+      m.userData.legL.rotation.x = sw; m.userData.legR.rotation.x = -sw; m.userData.armL.rotation.x = -sw * 0.8; m.userData.armR.rotation.x = sw * 0.8;
+    }
     m.rotation.z = Math.sin(time * 11) * 0.08 * mv;
   } else if (p.mode === 'boat') {
     m.rotation.z = Math.sin(time * 2.1) * 0.08; m.rotation.x = Math.sin(time * 1.7) * 0.05; m.position.y = Math.sin(time * 2.6) * 0.06;
@@ -762,6 +838,7 @@ function step(dt) {
   }
 
   sun.position.copy(p.up).multiplyScalar(140).addScaledVector(p.fwd, -60).add(tmp.crossVectors(p.up, p.fwd).multiplyScalar(60));
+  seaUniforms.uSun.value.copy(sun.position).normalize();
 
   // camera: holds its own bearing (does not swing with the player's heading); the user spins it
   const plane = p.mode === 'plane';
@@ -925,7 +1002,7 @@ wireMap(bigmap, null, (h) => { bigHover = h; }, (c, x, y) => {
 selectProject(null);
 
 // test hook (harmless in production)
-window.__world = { player, travelTo, COUNTRIES, heightAt, scene, camera };
+window.__world = { player, travelTo, COUNTRIES, heightAt, scene, camera, renderer };
 
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
