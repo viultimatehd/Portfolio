@@ -46,7 +46,7 @@ const COUNTRIES = [
 const R = 48;              // planet radius (sea level): bigger = flatter underfoot
 const SEA_FLOOR = -1.4;    // relative to sea level
 const PEAK = 1.6;          // plateau height of an island
-const SPEED = { walk: 12, boat: 22, plane: 46 };
+const SPEED = { walk: 10, boat: 17, plane: 36 };
 const VS = 1.5;            // vehicle / landmark scale
 const ALT = { walk: 0, boat: 0.05, plane: 10 };
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -61,13 +61,12 @@ const HERO_GAP = 0.9;      // E1 Game (the flagship) sits due north of Home, thi
     if (c.id === 'home') c.dir = new Vector3(Math.sqrt(1 - hy * hy), hy, 0);   // east axis is -z, so z = 0 is lon 0
     else if (c.hero) { const lat = Math.asin(hy) + HERO_GAP; c.dir = new Vector3(Math.cos(lat), Math.sin(lat), 0); }
   });
-  // The other islands fill a spherical cap (not the whole globe) so hops stay short; phase picked to maximise the gaps between islands.
-  const CAP = 1.9, CAP_LAT = 0.2, PHASE = 5.43;
-  const cc = new Vector3(Math.cos(CAP_LAT), Math.sin(CAP_LAT), 0), cn = new Vector3(-Math.sin(CAP_LAT), Math.cos(CAP_LAT), 0), ce = new Vector3(0, 0, -1);
+  // The other islands share a latitude band (-24° to 49°; no polar islands, which stretch on the map); phase picked to maximise the gaps between islands.
+  const Y_LO = -0.4, Y_HI = 0.75, PHASE = 2.31;
   others.forEach((c, k) => {
-    const r = CAP * Math.sqrt((k + 0.5) / others.length), th = k * Math.PI * (3 - Math.sqrt(5)) + PHASE;
-    c.dir = cc.clone().multiplyScalar(Math.cos(r))
-      .addScaledVector(cn, Math.sin(r) * Math.cos(th)).addScaledVector(ce, Math.sin(r) * Math.sin(th)).normalize();
+    const y = Y_LO + (Y_HI - Y_LO) * (k + 0.5) / others.length, r = Math.sqrt(1 - y * y);
+    const th = k * Math.PI * (3 - Math.sqrt(5)) + PHASE;
+    c.dir = new Vector3(Math.cos(th) * r, y, Math.sin(th) * r).normalize();
   });
 }
 
@@ -461,7 +460,7 @@ $('#btnHelp').addEventListener('click', (e) => { const o = $('#controls').classL
 $('#mapClose').addEventListener('click', () => toggleMap(false));
 
 // ---------------------------------------------------------------- click / tap to move
-const FLY_ANGLE = 0.45; // radians (~26 units): beyond this over water, take a plane
+const FLY_ANGLE = 0.55; // radians (~26 units): beyond this over water, take a plane
 const ray = new Raycaster(), ndc = new Vector2(), pickSphere = new Sphere(new Vector3(), R + 0.8), hitV = new Vector3();
 
 function pickSurface(e) {
@@ -602,7 +601,7 @@ function step(dt) {
 
   // forward step along the great circle
   const want = SPEED[p.mode] * thr;
-  p.speed = MathUtils.lerp(p.speed, want, 1 - Math.exp(-dt * 9));
+  p.speed = MathUtils.lerp(p.speed, want, 1 - Math.exp(-dt * 6));
   if (p.speed > 0.001) {
     const a = (p.speed * dt) / (R + p.alt);
     const nu = tmp.copy(p.up).multiplyScalar(Math.cos(a)).addScaledVector(p.fwd, Math.sin(a)).normalize();
