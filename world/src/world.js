@@ -32,6 +32,9 @@ const COUNTRIES = [
   { id: 'openworld', name: 'Semi-Open-World Prototype', tag: 'UNREAL · PROTOTYPE', href: 'openworld.html', verify: true,
     blurb: 'Personal project · GDD and 2D level docs to a playable 3D world in Unreal, with working enemy AI',
     img: 'assets/web/openworld-action-1.jpg', color: '#5de0c4', size: 0.31 },
+  { id: 'unannounced', name: 'Unannounced game', tag: 'UNANNOUNCED', href: null,
+    blurb: 'Story-driven third-person action game · Unreal Engine 5 · game design in a small independent team, in pre-production',
+    color: '#9a92ef', size: 0.27 },
   { id: 'mocap', name: 'Mocap → AR', tag: 'MOCAP · AR', href: 'mocap.html',
     blurb: 'Performance capture into AR · Apple Vision Pro & live Meta Quest 3',
     img: 'assets/web/mocap-studio-1-poster.jpg', color: '#9a92ef', size: 0.25 },
@@ -54,7 +57,7 @@ COUNTRIES.forEach((c, i) => {
   const n = COUNTRIES.length;
   if (c.id === 'home') { const y = -1 + 0.5 / n * 2; c.dir = new Vector3(Math.sqrt(1 - y * y), y, 0); return; }   // east axis is -z, so z = 0 is lon 0
   const k = i - 1, y = 1 - (k + 0.5) / n * 2, r = Math.sqrt(1 - y * y);
-  const th = k * Math.PI * (3 - Math.sqrt(5)) + 1.96;
+  const th = k * Math.PI * (3 - Math.sqrt(5)) + 5.96;
   c.dir = new Vector3(Math.cos(th) * r, y, Math.sin(th) * r).normalize();
 });
 
@@ -384,7 +387,7 @@ for (const c of COUNTRIES) {
   li.innerHTML = '<button type="button"><span class="dot"></span><span><b></b><small></small></span></button><a></a>';
   li.querySelector('.dot').style.background = c.color;
   li.querySelector('b').textContent = c.name; li.querySelector('small').textContent = c.tag;
-  const a = li.querySelector('a'); a.href = c.href; a.textContent = 'Open page'; a.setAttribute('aria-label', 'Open ' + c.name + ' page'); c.listLink = a;
+  const a = li.querySelector('a'); if (c.href) a.href = c.href; else a.hidden = true; a.textContent = 'Open page'; a.setAttribute('aria-label', 'Open ' + c.name + ' page'); c.listLink = a;
   li.querySelector('button').addEventListener('click', () => selectProject(c));
   ui.mapList.appendChild(li);
 }
@@ -399,7 +402,8 @@ function showCard(c) {
   current = c;
   if (!c) { ui.card.classList.remove('show'); return; }
   ui.cardTag.textContent = c.tag; ui.cardTitle.textContent = c.name; ui.cardBlurb.textContent = c.blurb;
-  ui.cardGo.href = c.href; ui.cardGo.textContent = (c.cta || 'Enter country') + ' \u2192';
+  ui.cardGo.hidden = !c.href;
+  if (c.href) { ui.cardGo.href = c.href; ui.cardGo.textContent = (c.cta || 'Enter country') + ' \u2192'; }
   if (c.img) { ui.cardImg.src = c.img; ui.cardImg.alt = ''; ui.cardImg.hidden = false; } else ui.cardImg.hidden = true;
   ui.card.classList.add('show');
 }
@@ -511,7 +515,7 @@ addEventListener('keydown', (e) => {
   else if (k === 'e') camSpin = -1;
   else if (k === 'f' || (k === ' ' && !onControl)) { e.preventDefault(); if (!e.repeat) toggleFly(); }
   else if (k === 'm') toggleMap();
-  else if (k === 'enter' && current && !onControl) location.href = current.href;
+  else if (k === 'enter' && current && current.href && !onControl) location.href = current.href;
 });
 addEventListener('keyup', (e) => { const k = e.key.toLowerCase(); keys.delete(k); if (k === 'q' || k === 'e') camSpin = 0; if (k === 'meta' || k === 'control') { keys.clear(); camSpin = 0; } });
 addEventListener('blur', () => { keys.clear(); camSpin = 0; });
@@ -760,7 +764,7 @@ function selectProject(c) {
   const body = mk('div'); body.append(mk('div', 'tag', c.tag), mk('h3', '', c.name), mk('p', '', c.blurb));
   const row = mk('div', 'row'), go = mk('button', 'primary', 'Travel here'), pg = mk('a', 'ghost', 'Open page');
   go.type = 'button'; go.addEventListener('click', () => { travelTo(c.dir); toggleMap(false); });
-  pg.href = c.href; row.append(go, pg); body.append(row); mapInfo.append(body);
+  if (c.href) { pg.href = c.href; row.append(go, pg); } else { row.append(go); } body.append(row); mapInfo.append(body);
 }
 wireMap(bigmap, null, (h) => { bigHover = h; }, (c, x, y) => {
   if (c) selectProject(c);
