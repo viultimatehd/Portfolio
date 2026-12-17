@@ -46,7 +46,7 @@ const COUNTRIES = [
 const R = 48;              // planet radius (sea level): bigger = flatter underfoot
 const SEA_FLOOR = -1.4;    // relative to sea level
 const PEAK = 1.6;          // plateau height of an island
-const SPEED = { walk: 10, boat: 15.5, plane: 31 };
+const SPEED = { walk: 12, boat: 22, plane: 46 };
 const VS = 1.5;            // vehicle / landmark scale
 const ALT = { walk: 0, boat: 0.05, plane: 10 };
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -55,16 +55,19 @@ const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 // Home sits at the bottom-middle of the world map (lon 0, southern latitudes); the other islands fill the remaining Fibonacci slots.
 const HERO_GAP = 0.9;      // E1 Game (the flagship) sits due north of Home, this many radians away: in view from spawn
 {
-  const others = COUNTRIES.filter((c) => c.id !== 'home' && !c.hero), n = 12;
+  const others = COUNTRIES.filter((c) => c.id !== 'home' && !c.hero);
   const hy = -1 + 0.5 / COUNTRIES.length * 2;
   COUNTRIES.forEach((c) => {
     if (c.id === 'home') c.dir = new Vector3(Math.sqrt(1 - hy * hy), hy, 0);   // east axis is -z, so z = 0 is lon 0
     else if (c.hero) { const lat = Math.asin(hy) + HERO_GAP; c.dir = new Vector3(Math.cos(lat), Math.sin(lat), 0); }
   });
+  // The other islands fill a spherical cap (not the whole globe) so hops stay short; phase picked to maximise the gaps between islands.
+  const CAP = 1.9, CAP_LAT = 0.2, PHASE = 5.43;
+  const cc = new Vector3(Math.cos(CAP_LAT), Math.sin(CAP_LAT), 0), cn = new Vector3(-Math.sin(CAP_LAT), Math.cos(CAP_LAT), 0), ce = new Vector3(0, 0, -1);
   others.forEach((c, k) => {
-    const y = 1 - (k + 0.5) / n * 2, r = Math.sqrt(1 - y * y);
-    const th = k * Math.PI * (3 - Math.sqrt(5)) + 2.1;   // phase picked to maximise the gaps between islands
-    c.dir = new Vector3(Math.cos(th) * r, y, Math.sin(th) * r).normalize();
+    const r = CAP * Math.sqrt((k + 0.5) / others.length), th = k * Math.PI * (3 - Math.sqrt(5)) + PHASE;
+    c.dir = cc.clone().multiplyScalar(Math.cos(r))
+      .addScaledVector(cn, Math.sin(r) * Math.cos(th)).addScaledVector(ce, Math.sin(r) * Math.sin(th)).normalize();
   });
 }
 
@@ -458,7 +461,7 @@ $('#btnHelp').addEventListener('click', (e) => { const o = $('#controls').classL
 $('#mapClose').addEventListener('click', () => toggleMap(false));
 
 // ---------------------------------------------------------------- click / tap to move
-const FLY_ANGLE = 0.55; // radians (~26 units): beyond this over water, take a plane
+const FLY_ANGLE = 0.45; // radians (~26 units): beyond this over water, take a plane
 const ray = new Raycaster(), ndc = new Vector2(), pickSphere = new Sphere(new Vector3(), R + 0.8), hitV = new Vector3();
 
 function pickSurface(e) {
@@ -599,7 +602,7 @@ function step(dt) {
 
   // forward step along the great circle
   const want = SPEED[p.mode] * thr;
-  p.speed = MathUtils.lerp(p.speed, want, 1 - Math.exp(-dt * 6));
+  p.speed = MathUtils.lerp(p.speed, want, 1 - Math.exp(-dt * 9));
   if (p.speed > 0.001) {
     const a = (p.speed * dt) / (R + p.alt);
     const nu = tmp.copy(p.up).multiplyScalar(Math.cos(a)).addScaledVector(p.fwd, Math.sin(a)).normalize();
