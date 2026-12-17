@@ -1,0 +1,572 @@
+// Ben Jeffreys — portfolio globe.
+// One island ("country") per project. Walk on land, sail on water, fly between islands.
+// Source for assets/world/world.js — rebuild with `npm run build` inside /world.
+import {
+  WebGLRenderer, Scene, PerspectiveCamera, Color, Vector3, Quaternion, Matrix4, Object3D, Group,
+  IcosahedronGeometry, SphereGeometry, CylinderGeometry, ConeGeometry, BoxGeometry, TorusGeometry,
+  CapsuleGeometry, BufferGeometry, Float32BufferAttribute,
+  MeshStandardMaterial, MeshBasicMaterial, ShaderMaterial, PointsMaterial,
+  Mesh, InstancedMesh, Points, HemisphereLight, DirectionalLight, AmbientLight,
+  BackSide, AdditiveBlending, Raycaster, Vector2, RingGeometry, DoubleSide, SRGBColorSpace, ACESFilmicToneMapping, MathUtils,
+} from 'three';
+
+// ---------------------------------------------------------------- data
+// Copy mirrors the homepage cards (index.html). Keep it in sync, and keep it honest.
+const COUNTRIES = [
+  { id: 'home', name: 'Home', tag: 'START HERE', href: 'index.html#about',
+    blurb: 'Ben Jeffreys · XR designer. Walk to an island to visit a project, or open the map to fly straight there.',
+    color: '#5de0c4', size: 0.30, cta: 'About Ben' },
+  { id: 'e1game', name: 'E1 Game', tag: 'SIMULATION · GAME', href: 'project.html',
+    blurb: 'Sole game designer · progression, customisation, HUD and game feel · Unreal Engine 5',
+    img: 'https://img.youtube.com/vi/-potR7VruYc/hqdefault.jpg', color: '#5de0c4', size: 0.30 },
+  { id: 'shatterfall', name: 'Shatterfall', tag: 'GAME DESIGN · ENCOUNTERS', href: 'shatterfall.html',
+    blurb: 'Co-op survival game · difficulty scaling, item balancing, encounter pacing & playtesting',
+    img: 'assets/web/shatterfall-maptiles.jpg', color: '#9a92ef', size: 0.27 },
+  { id: 'arapp', name: 'AR Table-Top App', tag: 'AR · LIVE EVENTS', href: 'arapp.html',
+    blurb: 'Product owner · UI/UX for a live AR race viewer, UIM E1 world championship',
+    img: 'assets/web/arapp-poster.jpg', color: '#5de0c4', size: 0.26 },
+  { id: 'helmsman', name: 'Helmsman Simulator', tag: 'SPATIAL · VR', href: 'helmsman.html',
+    blurb: "Lead designer & producer · ship's bridge VR · built for Royal Navy training",
+    img: 'assets/web/helmsman-poster.jpg', color: '#9a92ef', size: 0.28 },
+  { id: 'openworld', name: 'Semi-Open-World Prototype', tag: 'UNREAL · LEVEL DESIGN', href: 'openworld.html',
+    blurb: 'Personal project · GDD and 2D level docs to a playable 3D world in Unreal, with working enemy AI',
+    img: 'assets/web/openworld-action-1.jpg', color: '#5de0c4', size: 0.31 },
+  { id: 'mocap', name: 'Mocap → AR', tag: 'MOCAP · AR', href: 'mocap.html',
+    blurb: 'Performance capture into AR · Apple Vision Pro & live Meta Quest 3',
+    img: 'assets/web/mocap-studio-1-poster.jpg', color: '#9a92ef', size: 0.25 },
+  { id: 'archviz', name: 'AR in the Built Environment', tag: 'AR · BUILT ENVIRONMENT', href: 'archviz.html',
+    blurb: 'Geolocated AR viewer for assessing planned buildings on-site',
+    img: 'https://img.youtube.com/vi/qU6kh3WD3HM/hqdefault.jpg', color: '#5de0c4', size: 0.25 },
+];
+
+const R = 20;              // planet radius (sea level)
+const SEA_FLOOR = -1.4;    // relative to sea level
+const PEAK = 1.6;          // plateau height of an island
+const SPEED = { walk: 4.2, boat: 6.5, plane: 13 };
+const ALT = { walk: 0, boat: 0.05, plane: 7 };
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// Spread island centres evenly (Fibonacci sphere), home first.
+COUNTRIES.forEach((c, i) => {
+  const n = COUNTRIES.length, y = 1 - (i + 0.5) / n * 2, r = Math.sqrt(1 - y * y);
+  const th = i * Math.PI * (3 - Math.sqrt(5)) + 0.6;
+  c.dir = new Vector3(Math.cos(th) * r, y, Math.sin(th) * r).normalize();
+});
+
+// ---------------------------------------------------------------- terrain
+// Cheap deterministic 3D value noise, shared by mesh build and gameplay so they always agree.
+function hash(x, y, z) { const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return s - Math.floor(s); }
+function vnoise(x, y, z) {
+  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+  const xf = x - xi, yf = y - yi, zf = z - zi;
+  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf), w = zf * zf * (3 - 2 * zf);
+  const L = (a, b, t) => a + (b - a) * t;
+  const h = (i, j, k) => hash(xi + i, yi + j, zi + k);
+  return L(L(L(h(0,0,0), h(1,0,0), u), L(h(0,1,0), h(1,1,0), u), v),
+           L(L(h(0,0,1), h(1,0,1), u), L(h(0,1,1), h(1,1,1), u), v), w);
+}
+const smooth = (e0, e1, x) => { const t = MathUtils.clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };
+
+// Height above sea level for a unit direction. >0 is land.
+function heightAt(d) {
+  const n = vnoise(d.x * 4.5 + 9, d.y * 4.5, d.z * 4.5) - 0.5;
+  const n2 = vnoise(d.x * 11, d.y * 11 + 3, d.z * 11) - 0.5;
+  let h = SEA_FLOOR;
+  for (const c of COUNTRIES) {
+    const ang = Math.acos(MathUtils.clamp(d.dot(c.dir), -1, 1));
+    const t = 1 - ang / (c.size * (1 + n * 0.55));    // ragged coastline
+    if (t <= 0) continue;
+    const plateau = smooth(0.62, 0.72, t);              // flat centre for the landmark
+    const hills = smooth(0, 0.45, t) * (PEAK + n2 * 1.6 + (1 - plateau) * Math.max(0, n) * 3.2);
+    h = Math.max(h, SEA_FLOOR + (PEAK - SEA_FLOOR) * smooth(0, 0.35, t) + (hills - PEAK) * (1 - plateau) * smooth(0.1, 0.4, t));
+  }
+  return h;
+}
+const groundAt = (d) => Math.max(heightAt(d), 0);
+
+function countryNear(d, factor = 1) {
+  let best = null, bestA = Infinity;
+  for (const c of COUNTRIES) {
+    const a = Math.acos(MathUtils.clamp(d.dot(c.dir), -1, 1));
+    if (a < bestA) { bestA = a; best = c; }
+  }
+  return bestA < best.size * factor ? best : null;
+}
+
+// ---------------------------------------------------------------- renderer
+const canvas = document.getElementById('world');
+let renderer;
+try {
+  renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+} catch (e) {
+  document.body.classList.add('no-webgl');
+  throw e;
+}
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputColorSpace = SRGBColorSpace;
+renderer.toneMapping = ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+
+const scene = new Scene();
+scene.background = new Color('#07080b');
+const camera = new PerspectiveCamera(55, 1, 0.1, 400);
+
+scene.add(new HemisphereLight('#bfeee4', '#2a2350', 1.1));
+scene.add(new AmbientLight('#ffffff', 0.15));
+const sun = new DirectionalLight('#fff3e0', 2.2);
+scene.add(sun, sun.target);
+
+// stars
+{
+  const g = new BufferGeometry(), p = [];
+  for (let i = 0; i < 1400; i++) {
+    const v = new Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(160 + Math.random() * 80);
+    p.push(v.x, v.y, v.z);
+  }
+  g.setAttribute('position', new Float32BufferAttribute(p, 3));
+  scene.add(new Points(g, new PointsMaterial({ color: '#cfd6ff', size: 0.6, sizeAttenuation: true })));
+}
+
+let landMesh, seaMesh;
+// land: displaced icosphere, flat shaded, coloured by height
+{
+  const geo = new IcosahedronGeometry(1, 56).toNonIndexed();
+  const pos = geo.attributes.position, col = [], d = new Vector3(), c = new Color();
+  const sand = new Color('#e6d3a3'), grass = new Color('#3fae8c'), grass2 = new Color('#2d8a7a'),
+        rock = new Color('#6f6a8f'), floor = new Color('#1b3550');
+  for (let i = 0; i < pos.count; i++) {
+    d.fromBufferAttribute(pos, i).normalize();
+    const h = heightAt(d);
+    pos.setXYZ(i, d.x * (R + h), d.y * (R + h), d.z * (R + h));
+  }
+  // colour per face (average height) for a clean low-poly look
+  for (let i = 0; i < pos.count; i += 3) {
+    let h = 0;
+    for (let k = 0; k < 3; k++) { d.fromBufferAttribute(pos, i + k); h += d.length() - R; }
+    h /= 3;
+    if (h < -0.2) c.copy(floor);
+    else if (h < 0.35) c.copy(sand);
+    else if (h < 1.9) c.copy(grass).lerp(grass2, hash(i, 1, 2) * 0.6);
+    else c.copy(grass2).lerp(rock, smooth(1.9, 3, h));
+    for (let k = 0; k < 3; k++) col.push(c.r, c.g, c.b);
+  }
+  geo.setAttribute('color', new Float32BufferAttribute(col, 3));
+  geo.computeVertexNormals();
+  landMesh = new Mesh(geo, new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 }));
+  scene.add(landMesh);
+}
+
+// sea: translucent sphere with a gentle swell in the vertex shader
+const seaUniforms = { uTime: { value: 0 } };
+{
+  const mat = new MeshStandardMaterial({ color: '#1e8fa3', transparent: true, opacity: 0.78, roughness: 0.35, metalness: 0.1, flatShading: true });
+  mat.onBeforeCompile = (s) => {
+    s.uniforms.uTime = seaUniforms.uTime;
+    s.vertexShader = 'uniform float uTime;\n' + s.vertexShader.replace('#include <begin_vertex>',
+      `#include <begin_vertex>
+       float sw = sin(position.x*0.9 + uTime*1.3) * cos(position.z*0.8 + uTime) * 0.06;
+       transformed += normalize(position) * sw;`);
+  };
+  seaMesh = new Mesh(new IcosahedronGeometry(R, 28), mat);
+  scene.add(seaMesh);
+}
+
+// atmosphere glow
+scene.add(new Mesh(new SphereGeometry(R * 1.32, 48, 48), new ShaderMaterial({
+  side: BackSide, transparent: true, blending: AdditiveBlending, depthWrite: false,
+  vertexShader: `varying vec3 vN; varying vec3 vV;
+    void main(){ vec4 mv = modelViewMatrix*vec4(position,1.); vN = normalize(normalMatrix*normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }`,
+  fragmentShader: `varying vec3 vN; varying vec3 vV;
+    void main(){ float f = pow(1.0 - abs(dot(vN, vV)), 3.0); vec3 c = mix(vec3(0.36,0.88,0.77), vec3(0.6,0.57,0.94), f);
+      gl_FragColor = vec4(c, f*0.55); }`,
+})));
+
+// helper: place an object on the surface at direction d, facing along tangent f
+const _m = new Matrix4(), _x = new Vector3(), _q = new Quaternion();
+function orient(obj, up, fwd) {
+  // model faces +z, up is +y, so x = up × fwd keeps the basis right-handed
+  _x.crossVectors(up, fwd).normalize();
+  _m.makeBasis(_x, up, fwd);
+  obj.quaternion.setFromRotationMatrix(_m);
+}
+function anyTangent(up) {
+  const t = Math.abs(up.y) < 0.9 ? new Vector3(0, 1, 0) : new Vector3(1, 0, 0);
+  return t.sub(up.clone().multiplyScalar(t.dot(up))).normalize();
+}
+
+// trees and rocks (instanced)
+{
+  const treeGeo = new ConeGeometry(0.42, 1.3, 6); treeGeo.translate(0, 0.9, 0);
+  const trunkGeo = new CylinderGeometry(0.09, 0.12, 0.4, 5); trunkGeo.translate(0, 0.2, 0);
+  const rockGeo = new IcosahedronGeometry(0.35, 0);
+  const trees = new InstancedMesh(treeGeo, new MeshStandardMaterial({ color: '#2f9a78', flatShading: true }), 420);
+  const trunks = new InstancedMesh(trunkGeo, new MeshStandardMaterial({ color: '#6b4a3a', flatShading: true }), 420);
+  const rocks = new InstancedMesh(rockGeo, new MeshStandardMaterial({ color: '#7d78a3', flatShading: true }), 120);
+  const o = new Object3D(); let nt = 0, nr = 0, tries = 0;
+  while ((nt < 420 || nr < 120) && tries++ < 40000) {
+    const d = new Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
+    const h = heightAt(d); if (h < 0.4) continue;
+    const c = countryNear(d); if (c && Math.acos(d.dot(c.dir)) < c.size * 0.42) continue; // keep plaza clear
+    o.position.copy(d).multiplyScalar(R + h - 0.05);
+    orient(o, d, anyTangent(d)); o.rotateY(Math.random() * 6.28);
+    const s = 0.4 + Math.random() * 0.4; o.scale.set(s, s, s); o.updateMatrix();
+    if (h < 2.2 && nt < 420) { trees.setMatrixAt(nt, o.matrix); trunks.setMatrixAt(nt++, o.matrix); }
+    else if (nr < 120) { rocks.setMatrixAt(nr++, o.matrix); }
+  }
+  trees.count = trunks.count = nt; rocks.count = nr;
+  scene.add(trees, trunks, rocks);
+}
+
+// clouds
+const clouds = new Group();
+{
+  const mat = new MeshStandardMaterial({ color: '#e9ecff', flatShading: true, roughness: 1, transparent: true, opacity: 0.92 });
+  const g = new IcosahedronGeometry(1, 0);
+  for (let i = 0; i < 16; i++) {
+    const c = new Group(), d = new Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
+    for (let k = 0; k < 3 + (i % 3); k++) {
+      const m = new Mesh(g, mat); m.position.set((k - 1.5) * 1.1, Math.random() * 0.4, Math.random() * 0.8);
+      const s = 0.8 + Math.random() * 0.8; m.scale.set(s, s * 0.7, s); c.add(m);
+    }
+    c.position.copy(d).multiplyScalar(R + 10 + Math.random() * 2); orient(c, d, anyTangent(d));
+    clouds.add(c);
+  }
+  scene.add(clouds);
+}
+
+// landmarks: a glowing gate + beacon on each island plaza
+const gates = [];
+for (const c of COUNTRIES) {
+  const g = new Group(), base = R + groundAt(c.dir);
+  const col = new Color(c.color);
+  const ring = new Mesh(new TorusGeometry(1.5, 0.16, 10, 36), new MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 1.4 }));
+  ring.position.y = 1.7;
+  const plinth = new Mesh(new CylinderGeometry(2.4, 2.7, 0.3, 8), new MeshStandardMaterial({ color: '#2a3a46', flatShading: true }));
+  plinth.position.y = 0.1;
+  const beam = new Mesh(new CylinderGeometry(0.08, 0.08, 14, 6, 1, true), new MeshBasicMaterial({ color: col, transparent: true, opacity: 0.35, blending: AdditiveBlending, depthWrite: false }));
+  beam.position.y = 8;
+  g.add(plinth, ring, beam);
+  g.position.copy(c.dir).multiplyScalar(base);
+  orient(g, c.dir, anyTangent(c.dir));
+  scene.add(g);
+  g.userData.country = c;
+  gates.push({ c, ring, beam, g });
+}
+
+// ---------------------------------------------------------------- player vehicles
+function makeWalker() {
+  const g = new Group();
+  const body = new Mesh(new CapsuleGeometry(0.32, 0.5, 4, 8), new MeshStandardMaterial({ color: '#5de0c4', flatShading: true }));
+  body.position.y = 0.6;
+  const head = new Mesh(new SphereGeometry(0.28, 10, 8), new MeshStandardMaterial({ color: '#f4f5f7', flatShading: true }));
+  head.position.y = 1.25;
+  const visor = new Mesh(new BoxGeometry(0.36, 0.13, 0.12), new MeshStandardMaterial({ color: '#9a92ef', emissive: '#9a92ef', emissiveIntensity: 0.8 }));
+  visor.position.set(0, 1.28, 0.22);
+  g.add(body, head, visor); g.userData.body = body;
+  return g;
+}
+function makeBoat() {
+  const g = new Group();
+  const hull = new Mesh(new BoxGeometry(0.9, 0.35, 2.0), new MeshStandardMaterial({ color: '#f4f5f7', flatShading: true }));
+  hull.position.y = 0.15;
+  const bow = new Mesh(new ConeGeometry(0.45, 0.7, 4), new MeshStandardMaterial({ color: '#f4f5f7', flatShading: true }));
+  bow.rotation.x = Math.PI / 2; bow.rotation.y = Math.PI / 4; bow.position.set(0, 0.15, 1.3); bow.scale.set(1, 1, 0.55);
+  const mast = new Mesh(new CylinderGeometry(0.04, 0.04, 1.6, 5), new MeshStandardMaterial({ color: '#3a3f4b' }));
+  mast.position.y = 1.05;
+  const sail = new Mesh(new ConeGeometry(0.6, 1.3, 3), new MeshStandardMaterial({ color: '#5de0c4', flatShading: true }));
+  sail.position.set(0, 1.05, -0.2); sail.scale.set(1, 1, 0.12);
+  g.add(hull, bow, mast, sail);
+  return g;
+}
+function makePlane() {
+  const g = new Group(), white = new MeshStandardMaterial({ color: '#f4f5f7', flatShading: true });
+  const violet = new MeshStandardMaterial({ color: '#9a92ef', flatShading: true });
+  const body = new Mesh(new CylinderGeometry(0.22, 0.12, 2.0, 8), white); body.rotation.x = Math.PI / 2;
+  const nose = new Mesh(new ConeGeometry(0.22, 0.4, 8), violet); nose.rotation.x = Math.PI / 2; nose.position.z = 1.2;
+  const wing = new Mesh(new BoxGeometry(2.6, 0.06, 0.5), violet); wing.position.z = 0.15;
+  const tail = new Mesh(new BoxGeometry(0.9, 0.05, 0.3), violet); tail.position.z = -0.85;
+  const fin = new Mesh(new BoxGeometry(0.05, 0.45, 0.35), violet); fin.position.set(0, 0.22, -0.85);
+  const prop = new Mesh(new BoxGeometry(0.9, 0.08, 0.03), new MeshStandardMaterial({ color: '#3a3f4b' })); prop.position.z = 1.42;
+  g.add(body, nose, wing, tail, fin, prop); g.userData.prop = prop;
+  return g;
+}
+
+const player = {
+  up: new Vector3(), fwd: new Vector3(), mode: 'walk', alt: 0, speed: 0, bank: 0, morph: 1,
+  target: null,            // unit direction the player is travelling to
+  goal: null,              // country to announce on arrival (map shortcut)
+  root: new Group(),
+  models: { walk: makeWalker(), boat: makeBoat(), plane: makePlane() },
+};
+// spawn a little way off the Home plaza, facing the gate
+{
+  const home = COUNTRIES[0].dir, t = anyTangent(home), a = COUNTRIES[0].size * 0.35;
+  player.up.copy(home).multiplyScalar(Math.cos(a)).addScaledVector(t, -Math.sin(a)).normalize();
+  player.fwd.copy(home).sub(player.up.clone().multiplyScalar(home.dot(player.up))).normalize();
+}
+for (const k in player.models) { player.root.add(player.models[k]); player.models[k].visible = k === 'walk'; }
+scene.add(player.root);
+
+// tap marker
+const marker = new Mesh(new RingGeometry(0.5, 0.7, 28), new MeshBasicMaterial({ color: '#5de0c4', side: DoubleSide, transparent: true, opacity: 0.9, depthWrite: false }));
+marker.visible = false; scene.add(marker);
+
+// puff particles on transform
+const puffs = [];
+const puffGeo = new IcosahedronGeometry(0.25, 0), puffMat = new MeshStandardMaterial({ color: '#ffffff', flatShading: true, transparent: true });
+function puff(at, up) {
+  if (REDUCED) return;
+  for (let i = 0; i < 12; i++) {
+    const m = new Mesh(puffGeo, puffMat.clone());
+    m.position.copy(at);
+    const v = new Vector3(Math.random() - 0.5, Math.random() * 0.6, Math.random() - 0.5).multiplyScalar(4).add(up.clone().multiplyScalar(1.5));
+    scene.add(m); puffs.push({ m, v, life: 0.7 });
+  }
+}
+
+const MODE_LABEL = { walk: 'On foot', boat: 'Sailing', plane: 'Flying' };
+function setMode(mode) {
+  if (player.mode === mode) return;
+  player.mode = mode; player.morph = 0;
+  for (const k in player.models) player.models[k].visible = k === mode;
+  puff(player.root.position, player.up);
+  ui.mode.textContent = MODE_LABEL[mode];
+}
+
+// ---------------------------------------------------------------- UI
+const $ = (s) => document.querySelector(s);
+const ui = {
+  mode: $('#mode'), card: $('#card'), cardImg: $('#cardImg'), cardTag: $('#cardTag'),
+  cardTitle: $('#cardTitle'), cardBlurb: $('#cardBlurb'), cardGo: $('#cardGo'), labels: $('#labels'),
+  map: $('#map'), mapList: $('#mapList'), loader: $('#loader'), here: $('#here'), hint: $('#hint'),
+};
+for (const c of COUNTRIES) {
+  const el = document.createElement('div'); el.className = 'label'; el.textContent = c.name;
+  el.style.setProperty('--c', c.color); ui.labels.appendChild(el); c.label = el;
+  const li = document.createElement('li');
+  li.innerHTML = '<button type="button"><span class="dot"></span><span><b></b><small></small></span></button><a></a>';
+  li.querySelector('.dot').style.background = c.color;
+  li.querySelector('b').textContent = c.name; li.querySelector('small').textContent = c.tag;
+  const a = li.querySelector('a'); a.href = c.href; a.textContent = 'Open page'; a.setAttribute('aria-label', 'Open ' + c.name + ' page');
+  li.querySelector('button').addEventListener('click', () => { travelTo(c.dir); toggleMap(false); });
+  ui.mapList.appendChild(li);
+}
+let current = null;
+function showCard(c) {
+  if (c === current) return;
+  current = c;
+  if (!c) { ui.card.classList.remove('show'); return; }
+  ui.cardTag.textContent = c.tag; ui.cardTitle.textContent = c.name; ui.cardBlurb.textContent = c.blurb;
+  ui.cardGo.href = c.href; ui.cardGo.textContent = (c.cta || 'Enter country') + ' \u2192';
+  if (c.img) { ui.cardImg.src = c.img; ui.cardImg.alt = ''; ui.cardImg.hidden = false; } else ui.cardImg.hidden = true;
+  ui.card.classList.add('show');
+}
+ui.cardImg.addEventListener('error', () => { ui.cardImg.hidden = true; });
+function toggleMap(open = !ui.map.classList.contains('open')) {
+  ui.map.classList.toggle('open', open);
+  ui.map.setAttribute('aria-hidden', String(!open));
+  if (open) ui.mapList.querySelector('button').focus();
+}
+$('#btnMap').addEventListener('click', () => toggleMap());
+$('#mapClose').addEventListener('click', () => toggleMap(false));
+
+// ---------------------------------------------------------------- click / tap to move
+const ray = new Raycaster(), ndc = new Vector2();
+const FLY_ANGLE = 0.55; // radians (~11 world units): beyond this over water, take a plane
+
+function pickSurface(e) {
+  const r = canvas.getBoundingClientRect();
+  ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObjects([landMesh, seaMesh], false)[0];
+  return hit ? hit.point.clone().normalize() : null;
+}
+
+// Does the straight great-circle route cross open water?
+function routeCrossesWater(from, to) {
+  const ang = from.angleTo(to), axis = new Vector3().crossVectors(from, to);
+  if (axis.lengthSq() < 1e-8) return false;
+  axis.normalize();
+  const v = new Vector3();
+  for (let i = 1; i <= 24; i++) {
+    v.copy(from).applyAxisAngle(axis, ang * i / 24);
+    if (groundAt(v) < 0.02 && heightAt(v) < 0.02) return true;
+  }
+  return false;
+}
+
+function travelTo(dir) {
+  const p = player, to = dir.clone().normalize();
+  p.target = to;
+  const ang = p.up.angleTo(to), water = routeCrossesWater(p.up, to);
+  if (water && ang > FLY_ANGLE) setMode('plane');
+  else if (!water && p.mode === 'plane') { /* keep flying until we reach it, then land */ }
+  else if (water && p.mode === 'plane') { /* already airborne */ }
+  else setMode(groundAt(p.up) > 0.02 ? 'walk' : 'boat');
+  p.fromPlane = p.mode === 'plane';
+  marker.position.copy(to).multiplyScalar(R + Math.max(0.06, groundAt(to) + 0.06));
+  orient(marker, to, anyTangent(to)); marker.rotateX(Math.PI / 2);
+  marker.visible = true; marker.userData.t = 0;
+  ui.hint.classList.add('gone');
+}
+
+let down = null;
+canvas.addEventListener('pointerdown', (e) => {
+  if (!e.isPrimary) return;
+  down = e.pointerId; canvas.setPointerCapture(e.pointerId);
+  const d = pickSurface(e); if (d) travelTo(d);
+});
+canvas.addEventListener('pointermove', (e) => { // hold + drag keeps steering, like holding the mouse down
+  if (e.pointerId !== down) return;
+  const d = pickSurface(e); if (d) travelTo(d);
+});
+const upEvt = (e) => { if (e.pointerId === down) down = null; };
+canvas.addEventListener('pointerup', upEvt); canvas.addEventListener('pointercancel', upEvt);
+
+addEventListener('keydown', (e) => {
+  const k = e.key.toLowerCase();
+  if (k === 'm') toggleMap();
+  else if (k === 'escape') toggleMap(false);
+  else if ((k === 'e' || k === 'enter') && current && document.activeElement === document.body) location.href = current.href;
+});
+
+// ---------------------------------------------------------------- loop
+const tmp = new Vector3(), tmp2 = new Vector3(), camPos = new Vector3(), camLook = new Vector3();
+let first = true, last = performance.now(), time = 0;
+const camUp = new Vector3(0, 1, 0);
+
+function step(dt) {
+  time += dt;
+  seaUniforms.uTime.value = time;
+  const p = player;
+  let turn = 0, thr = 0;
+
+  if (p.target) {
+    const dist = p.up.angleTo(p.target) * R;
+    // desired heading: tangent at p.up pointing to target
+    tmp.copy(p.target).sub(tmp2.copy(p.up).multiplyScalar(p.target.dot(p.up)));
+    if (tmp.lengthSq() > 1e-10) {
+      tmp.normalize();
+      const side = tmp2.crossVectors(p.up, p.fwd).dot(tmp);      // >0 → target on left
+      const ahead = p.fwd.dot(tmp);
+      turn = ahead < 0 ? (side >= 0 ? 1 : -1) : MathUtils.clamp(side * 4, -1, 1);
+      thr = MathUtils.clamp(ahead * 1.5 + 0.35, 0.15, 1) * smooth(0.25, 2, dist);
+      if (p.mode === 'plane') thr = 1;
+    }
+    const arrive = p.mode === 'plane' ? 1.8 : 0.35;
+    if (dist < arrive) {
+      p.target = null; marker.visible = false;
+      if (p.mode === 'plane') setMode(groundAt(p.up) > 0.02 ? 'walk' : 'boat');
+    }
+  }
+
+  // turning (planes bank, others pivot faster)
+  const turnRate = (p.mode === 'plane' ? 1.6 : 3.2) * turn * dt;
+  if (turnRate) { _q.setFromAxisAngle(p.up, turnRate); p.fwd.applyQuaternion(_q); }
+  p.bank = MathUtils.lerp(p.bank, p.mode === 'plane' ? -turn * 0.55 : 0, 1 - Math.exp(-dt * 5));
+
+  // forward step along the great circle
+  const want = SPEED[p.mode] * thr;
+  p.speed = MathUtils.lerp(p.speed, want, 1 - Math.exp(-dt * 6));
+  if (p.speed > 0.001) {
+    const a = (p.speed * dt) / (R + p.alt);
+    const nu = tmp.copy(p.up).multiplyScalar(Math.cos(a)).addScaledVector(p.fwd, Math.sin(a)).normalize();
+    p.fwd.multiplyScalar(Math.cos(a)).addScaledVector(p.up, -Math.sin(a)).normalize();
+    p.up.copy(nu);
+  }
+  p.fwd.sub(tmp.copy(p.up).multiplyScalar(p.fwd.dot(p.up))).normalize();
+
+  // transform at the shoreline
+  const g = groundAt(p.up);
+  if (p.mode === 'walk' && g < 0.02) setMode('boat');
+  else if (p.mode === 'boat' && g > 0.12) setMode('walk');
+
+  // altitude
+  const wantAlt = p.mode === 'plane' ? Math.max(ALT.plane, g + 3) : g + ALT[p.mode];
+  p.alt = first ? wantAlt : MathUtils.lerp(p.alt, wantAlt, 1 - Math.exp(-dt * (p.mode === 'plane' ? 1.5 : 12)));
+
+  p.root.position.copy(p.up).multiplyScalar(R + p.alt);
+  orient(p.root, p.up, p.fwd);
+  p.root.rotateZ(p.bank);
+
+  // vehicle animation
+  p.morph = Math.min(1, p.morph + dt * 4);
+  const s = REDUCED ? 1 : 1 - Math.pow(1 - p.morph, 3) * 0.9 + Math.sin(p.morph * Math.PI) * 0.15;
+  const m = p.models[p.mode]; m.scale.setScalar(s);
+  if (p.mode === 'walk') {
+    const mv = Math.min(1, p.speed / SPEED.walk);
+    m.userData.body.position.y = 0.6 + Math.abs(Math.sin(time * 11)) * 0.12 * mv;
+    m.rotation.z = Math.sin(time * 11) * 0.08 * mv;
+  } else if (p.mode === 'boat') {
+    m.rotation.z = Math.sin(time * 2.1) * 0.08; m.rotation.x = Math.sin(time * 1.7) * 0.05; m.position.y = Math.sin(time * 2.6) * 0.06;
+  } else {
+    m.userData.prop.rotation.z += dt * 40;
+  }
+
+  if (marker.visible) { marker.userData.t += dt; const k = 1 + Math.sin(marker.userData.t * 6) * 0.15; marker.scale.set(k, k, k); }
+  for (const gt of gates) {
+    gt.ring.rotation.y += dt * 0.8;
+    gt.beam.material.opacity = 0.25 + Math.sin(time * 2 + gt.c.dir.x * 5) * 0.1;
+  }
+  if (!REDUCED) clouds.rotation.y += dt * 0.012;
+  for (let i = puffs.length - 1; i >= 0; i--) {
+    const f = puffs[i]; f.life -= dt;
+    f.m.position.addScaledVector(f.v, dt); f.v.multiplyScalar(0.92);
+    f.m.material.opacity = Math.max(0, f.life / 0.7); f.m.scale.setScalar(1 + (0.7 - f.life) * 2);
+    if (f.life <= 0) { scene.remove(f.m); f.m.material.dispose(); puffs.splice(i, 1); }
+  }
+
+  sun.position.copy(p.up).multiplyScalar(60).addScaledVector(p.fwd, -30).add(tmp.crossVectors(p.up, p.fwd).multiplyScalar(25));
+
+  // chase camera
+  const plane = p.mode === 'plane';
+  const dist = plane ? 13 : 10, height = plane ? 6 : 6.5;
+  camPos.copy(p.root.position).addScaledVector(p.up, height).addScaledVector(p.fwd, -dist);
+  camLook.copy(p.root.position).addScaledVector(p.fwd, plane ? 6 : 3).addScaledVector(p.up, plane ? -2 : 0.5);
+  const k = first ? 1 : 1 - Math.exp(-dt * 4);
+  camera.position.lerp(camPos, k);
+  camUp.lerp(p.up, k).normalize();
+  camera.up.copy(camUp);
+  camera.lookAt(camLook);
+
+  // nearby country card (not while flying)
+  const c = countryNear(p.up, 0.8);
+  showCard(c && p.mode !== 'plane' ? c : null);
+  ui.here.textContent = c ? c.name : 'Open sea';
+  first = false;
+}
+
+function updateLabels() {
+  const w = innerWidth, h = innerHeight;
+  for (const c of COUNTRIES) {
+    tmp.copy(c.dir).multiplyScalar(R + groundAt(c.dir) + 4.2);
+    tmp2.copy(camera.position).sub(tmp).normalize();
+    const facing = tmp2.dot(c.dir), dist = camera.position.distanceTo(tmp);
+    tmp.project(camera);
+    const vis = facing > 0.05 && tmp.z < 1 && dist < 60 && c !== current;
+    c.label.style.opacity = vis ? String(MathUtils.clamp((60 - dist) / 20, 0, 1)) : '0';
+    c.label.style.transform = 'translate(-50%,-100%) translate(' + ((tmp.x * 0.5 + 0.5) * w) + 'px,' + ((-tmp.y * 0.5 + 0.5) * h) + 'px)';
+  }
+}
+
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.fov = w < h ? 70 : 55;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+resize();
+
+// test hook (harmless in production)
+window.__world = { player, travelTo, COUNTRIES, heightAt };
+
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  step(dt);
+  renderer.render(scene, camera);
+  updateLabels();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame((t) => { last = t; frame(t); ui.loader.classList.add('done'); document.body.classList.add('ready'); });
