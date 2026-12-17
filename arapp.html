@@ -19,6 +19,7 @@
   header{position:sticky;top:0;z-index:50;background:rgba(12,13,16,0.78);backdrop-filter:blur(12px);border-bottom:0.5px solid var(--line)}
   .nav{display:flex;align-items:center;justify-content:space-between;height:64px;max-width:var(--maxw);margin:0 auto;padding:0 28px}
   .brand{font-weight:500;font-size:15px}
+  .navr{display:flex;gap:22px;align-items:center}@media(max-width:520px){.nav .brand{display:none}.navr{width:100%;justify-content:space-between}}.back-world{color:var(--teal)}.back-world:hover{color:var(--text)}
   .back{font-size:13.5px;color:var(--text-2);font-family:var(--mono)}
   .back:hover{color:var(--text)}
   .ph-eyebrow{font-family:var(--mono);font-size:12px;letter-spacing:0.16em;color:var(--teal);margin:54px 0 16px}
@@ -52,7 +53,7 @@
 <header>
   <div class="nav">
     <a class="brand" href="index.html">Ben Jeffreys</a>
-    <a class="back" href="index.html">&larr; All work</a>
+    <span class="navr"><a class="back back-world" href="world.html#arapp"><span aria-hidden="true">&larr;</span> Back to the world</a><a class="back" href="index.html">All work</a></span>
   </div>
 </header>
 

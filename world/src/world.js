@@ -7,9 +7,27 @@ import {
   CapsuleGeometry, BufferGeometry, Float32BufferAttribute,
   MeshStandardMaterial, MeshBasicMaterial, ShaderMaterial, PointsMaterial,
   Mesh, InstancedMesh, Points, HemisphereLight, DirectionalLight, AmbientLight,
-  BackSide, AdditiveBlending, Raycaster, Vector2, Sphere, RingGeometry, DoubleSide, SRGBColorSpace, ACESFilmicToneMapping, MathUtils,
+  BackSide, AdditiveBlending, Raycaster, Vector2, Sphere, RingGeometry, DoubleSide, SRGBColorSpace, ACESFilmicToneMapping, NoToneMapping, MathUtils,
+  BufferAttribute, DataTexture, RedFormat, UnsignedByteType, LinearFilter, RepeatWrapping, ClampToEdgeWrapping, LineSegments, EdgesGeometry, LineBasicMaterial, WebGLRenderTarget, HalfFloatType,
 } from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+
+// Style variant: world.html?style=holo renders the whole world as a neon holographic wireframe (bloom: ?bloom=0 turns it off).
+const QS = new URLSearchParams(location.search);
+const HOLO = QS.get('style') === 'holo';
+const CLASSIC = QS.get('style') === 'classic';   // ?style=classic: the original flat low-poly look
+const MIX = !HOLO && !CLASSIC;                   // default: soft diorama islands with neon Tron accents
+// Bloom is the costliest effect: off by default on weak devices (few cores, little memory, small high-DPR screens); ?bloom=1 forces it on, ?bloom=0 off.
+const WEAK = (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4 || (innerWidth < 700 && devicePixelRatio >= 3);
+const BLOOM = !CLASSIC && (QS.get('bloom') === '1' || (QS.get('bloom') !== '0' && !WEAK));
+if (HOLO) document.body.classList.add('holo');
+if (MIX) document.body.classList.add('mix');
+const TEAL = new Color('#5de0c4'), VIOLET = new Color('#9a92ef');
 
 // ---------------------------------------------------------------- data
 // Copy mirrors the homepage cards (index.html). Keep it in sync, and keep it honest.
@@ -17,9 +35,9 @@ const COUNTRIES = [
   { id: 'home', name: 'Home', tag: 'START HERE', href: 'index.html#about',
     blurb: 'Ben Jeffreys · XR designer. Walk to an island to visit a project, or open the map to fly straight there.',
     color: '#5de0c4', size: 0.30, cta: 'About Ben' },
-  { id: 'e1game', name: 'E1 Game', tag: 'SIMULATION · GAME', href: 'project.html',
+  { id: 'e1game', name: 'E1 Game', tag: 'FLAGSHIP · SIMULATION · GAME', href: 'project.html',
     blurb: 'Sole game designer · progression, customisation, HUD and game feel · Unreal Engine 5',
-    color: '#5de0c4', size: 0.30 },
+    color: '#5de0c4', size: 0.42, hero: true },
   { id: 'shatterfall', name: 'Shatterfall', tag: 'GAME DESIGN · ENCOUNTERS', href: 'shatterfall.html',
     blurb: 'Co-op survival game · difficulty scaling, item balancing, encounter pacing & playtesting',
     img: 'assets/web/shatterfall-maptiles.jpg', color: '#9a92ef', size: 0.27 },
@@ -46,20 +64,29 @@ const COUNTRIES = [
 const R = 48;              // planet radius (sea level): bigger = flatter underfoot
 const SEA_FLOOR = -1.4;    // relative to sea level
 const PEAK = 1.6;          // plateau height of an island
-const SPEED = { walk: 10, boat: 15.5, plane: 31 };
+const SPEED = { walk: 10, boat: 17, plane: 36 };
 const VS = 1.5;            // vehicle / landmark scale
 const ALT = { walk: 0, boat: 0.05, plane: 10 };
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // Spread island centres evenly (Fibonacci sphere), home first.
 // Home sits at the bottom-middle of the world map (lon 0, southern latitudes); the other islands fill the remaining Fibonacci slots.
-COUNTRIES.forEach((c, i) => {
-  const n = COUNTRIES.length;
-  if (c.id === 'home') { const y = -1 + 0.5 / n * 2; c.dir = new Vector3(Math.sqrt(1 - y * y), y, 0); return; }   // east axis is -z, so z = 0 is lon 0
-  const k = i - 1, y = 1 - (k + 0.5) / n * 2, r = Math.sqrt(1 - y * y);
-  const th = k * Math.PI * (3 - Math.sqrt(5)) + 5.96;
-  c.dir = new Vector3(Math.cos(th) * r, y, Math.sin(th) * r).normalize();
-});
+const HERO_GAP = 0.9;      // E1 Game (the flagship) sits due north of Home, this many radians away: in view from spawn
+{
+  const others = COUNTRIES.filter((c) => c.id !== 'home' && !c.hero);
+  const hy = -1 + 0.5 / COUNTRIES.length * 2;
+  COUNTRIES.forEach((c) => {
+    if (c.id === 'home') c.dir = new Vector3(Math.sqrt(1 - hy * hy), hy, 0);   // east axis is -z, so z = 0 is lon 0
+    else if (c.hero) { const lat = Math.asin(hy) + HERO_GAP; c.dir = new Vector3(Math.cos(lat), Math.sin(lat), 0); }
+  });
+  // The other islands share a latitude band (-24° to 49°; no polar islands, which stretch on the map); phase picked to maximise the gaps between islands.
+  const Y_LO = -0.4, Y_HI = 0.75, PHASE = 2.31;
+  others.forEach((c, k) => {
+    const y = Y_LO + (Y_HI - Y_LO) * (k + 0.5) / others.length, r = Math.sqrt(1 - y * y);
+    const th = k * Math.PI * (3 - Math.sqrt(5)) + PHASE;
+    c.dir = new Vector3(Math.cos(th) * r, y, Math.sin(th) * r).normalize();
+  });
+}
 
 // ---------------------------------------------------------------- terrain
 // Cheap deterministic 3D value noise, shared by mesh build and gameplay so they always agree.
@@ -88,6 +115,7 @@ function heightAt(d) {
     const hills = smooth(0, 0.45, t) * (PEAK + n2 * 1.6 + (1 - plateau) * Math.max(0, n) * 3.2);
     h = Math.max(h, SEA_FLOOR + (PEAK - SEA_FLOOR) * smooth(0, 0.35, t) + (hills - PEAK) * (1 - plateau) * smooth(0.1, 0.4, t));
   }
+  if (h > 0) h += (vnoise(d.x * 38, d.y * 38 + 7, d.z * 38) - 0.5) * 0.24 * smooth(0.05, 0.9, h);   // fine surface detail on land only
   return h;
 }
 const groundAt = (d) => Math.max(heightAt(d), 0);
@@ -112,18 +140,48 @@ try {
 }
 canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); document.body.classList.add('no-webgl'); });
 canvas.addEventListener('webglcontextrestored', () => document.body.classList.remove('no-webgl'));
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, HOLO || MIX ? (innerWidth < 700 ? 1.25 : 1.5) : 2));
 renderer.outputColorSpace = SRGBColorSpace;
-renderer.toneMapping = ACESFilmicToneMapping;
+renderer.toneMapping = HOLO ? NoToneMapping : ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 
 const scene = new Scene();
-scene.background = new Color('#07080b');
+scene.background = new Color(HOLO ? '#01060a' : MIX ? '#050b14' : '#07080b');
 const camera = new PerspectiveCamera(50, 1, 0.1, 1200);
 
-scene.add(new HemisphereLight('#bfeee4', '#2a2350', 1.1));
+// Holo look for any mesh tree: near-black fill plus neon edge lines in the mesh's own hue (values >1 so bloom picks them up).
+function holoify(root) {
+  const meshes = [];
+  root.traverse((n) => { if (n.isMesh && !n.userData.holo && !(n.material && n.material.wireframe)) meshes.push(n); });
+  for (const m of meshes) {
+    if (MIX) {   // keep the solid model, just trace its edges in a soft neon
+      const hsl = {}, neon = (m.material.color ? m.material.color.clone() : TEAL.clone());
+      neon.getHSL(hsl); neon.setHSL(hsl.h, 0.85, 0.7);
+      let eg = new EdgesGeometry(m.geometry, 25);
+      if (eg.attributes.position.count > 800) eg = new EdgesGeometry(m.geometry, 70);
+      const edges = new LineSegments(eg, new LineBasicMaterial({ color: neon, transparent: true, opacity: 0.55 }));
+      edges.userData.holo = true; m.userData.holo = true; m.add(edges);
+      continue;
+    }
+    const old = m.material, hsl = {};
+    const neon = (old.color ? old.color.clone() : TEAL.clone());
+    neon.getHSL(hsl); neon.setHSL(hsl.h, 0.9, 0.62).multiplyScalar(1.7);
+    const glow = old.emissive && old.emissive.getHex() !== 0;
+    m.material = new MeshBasicMaterial({ color: glow ? neon.clone().multiplyScalar(0.28) : '#020b10', transparent: !!old.transparent, opacity: old.opacity ?? 1,
+      polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+    m.userData.holo = true;
+    if (glow) continue;   // emissive blobs (orbs, cores) stay as a soft fill: dense edge lines on them would bloom into a white ball
+    let eg = new EdgesGeometry(m.geometry, 20);
+    if (eg.attributes.position.count > 800) eg = new EdgesGeometry(m.geometry, 70);   // smooth meshes: keep only the hard silhouettes
+    const edges = new LineSegments(eg, new LineBasicMaterial({ color: neon }));
+    edges.userData.holo = true; m.add(edges);
+  }
+  return root;
+}
+
+scene.add(new HemisphereLight('#bfeee4', MIX ? '#3a3a78' : '#2a2350', MIX ? 1.35 : 1.1));
 scene.add(new AmbientLight('#ffffff', 0.15));
-const sun = new DirectionalLight('#fff3e0', 2.2);
+const sun = new DirectionalLight('#fff3e0', MIX ? 1.8 : 2.2);
 scene.add(sun, sun.target);
 
 // stars
@@ -139,10 +197,11 @@ scene.add(sun, sun.target);
 
 // land: displaced icosphere, flat shaded, coloured by height
 {
-  const geo = new IcosahedronGeometry(1, 60);
+  let geo = new IcosahedronGeometry(1, MIX ? 56 : 60);
+  if (MIX) { geo.deleteAttribute('normal'); geo.deleteAttribute('uv'); geo = mergeVertices(geo); }   // indexed, so normals can be smooth
   const pos = geo.attributes.position, col = [], d = new Vector3(), c = new Color();
-  const sand = new Color('#e6d3a3'), grass = new Color('#3fae8c'), grass2 = new Color('#2d8a7a'),
-        rock = new Color('#6f6a8f'), floor = new Color('#1b3550');
+  const sand = new Color(MIX ? '#f2e2b4' : '#e6d3a3'), grass = new Color(MIX ? '#5cd0a2' : '#3fae8c'), grass2 = new Color(MIX ? '#3fb59c' : '#2d8a7a'),
+        rock = new Color(MIX ? '#8d86bf' : '#6f6a8f'), floor = new Color(MIX ? '#12405c' : '#1b3550');
   const hCache = new Map();   // the geometry is non-indexed, so each vertex appears ~6 times: compute its height once
   for (let i = 0; i < pos.count; i++) {
     d.fromBufferAttribute(pos, i).normalize();
@@ -150,6 +209,20 @@ scene.add(sun, sun.target);
     let h = hCache.get(key); if (h === undefined) { h = heightAt(d); hCache.set(key, h); }
     pos.setXYZ(i, d.x * (R + h), d.y * (R + h), d.z * (R + h));
   }
+  if (MIX) {
+    // smooth per-vertex colour ramp (sea floor, sand, two greens, rock) with a little noise so the ground isn't flat
+    const ramp = new Color();
+    for (let i = 0; i < pos.count; i++) {
+      d.fromBufferAttribute(pos, i); const h = d.length() - R; d.normalize();
+      const nz = vnoise(d.x * 26, d.y * 26 + 4, d.z * 26) - 0.5;
+      ramp.copy(floor).lerp(sand, smooth(-0.5, 0.05, h))
+        .lerp(grass, smooth(0.25, 0.75, h + nz * 0.25))
+        .lerp(grass2, smooth(1.0, 2.0, h + nz * 0.5))
+        .lerp(rock, smooth(2.0, 3.2, h + nz * 0.6));
+      ramp.multiplyScalar(0.94 + nz * 0.16);
+      col.push(ramp.r, ramp.g, ramp.b);
+    }
+  } else
   // colour per face (average height) for a clean low-poly look
   for (let i = 0; i < pos.count; i += 3) {
     let h = 0;
@@ -163,21 +236,126 @@ scene.add(sun, sun.target);
   }
   geo.setAttribute('color', new Float32BufferAttribute(col, 3));
   geo.computeVertexNormals();
-  scene.add(new Mesh(geo, new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 })));
+  if (HOLO) {
+    const bary = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) bary[i * 3 + (i % 3)] = 1;
+    geo.setAttribute('aBary', new BufferAttribute(bary, 3));
+    scene.add(new Mesh(geo, new ShaderMaterial({ vertexColors: true,
+      vertexShader: `attribute vec3 aBary; varying vec3 vB; varying vec3 vC; varying vec3 vN; varying vec3 vV;
+        void main(){ vB = aBary; vC = color; vec4 mv = modelViewMatrix*vec4(position,1.); vN = normalize(normalMatrix*normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }`,
+      fragmentShader: `varying vec3 vB; varying vec3 vC; varying vec3 vN; varying vec3 vV;
+        void main(){
+          float e = min(min(vB.x, vB.y), vB.z), w = fwidth(e) * 1.4;
+          float line = 1.0 - smoothstep(0.0, w, e);
+          vec3 lc = mix(vec3(0.15, 1.0, 0.82), vec3(0.62, 0.52, 1.0), smoothstep(0.0, 0.1, vC.b - vC.g));
+          lc *= mix(1.0, 1.9, step(0.8, vC.r));          // sand: bright shoreline
+          lc *= mix(0.22, 1.0, step(0.2, vC.g));          // sea floor: dim
+          float rim = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.0);
+          vec3 col = vec3(0.004, 0.03, 0.042) + lc * (line * 1.25 + rim * 0.05);
+          gl_FragColor = vec4(col, 1.0);
+        }` })));
+  } else
+  {
+    const landMat = new MeshStandardMaterial({ vertexColors: true, flatShading: !MIX, roughness: 0.95 });
+    if (MIX) {
+      // soft smooth-shaded islands + a thin glowing neon coastline
+      landMat.onBeforeCompile = (s) => {
+        s.vertexShader = 'varying float vH;\n' + s.vertexShader.replace('#include <begin_vertex>',
+          `#include <begin_vertex>\n vH = length(position) - ${R.toFixed(1)};`);
+        s.fragmentShader = 'varying float vH;\n' + s.fragmentShader.replace('#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+           float coast = 1.0 - smoothstep(0.0, 0.2, abs(vH - 0.1) * 1.5);
+           totalEmissiveRadiance += vec3(0.1, 0.9, 0.75) * coast * 0.9;`);
+      };
+    }
+    scene.add(new Mesh(geo, landMat));
+  }
 }
 
-// sea: translucent sphere with a gentle swell in the vertex shader
-const seaUniforms = { uTime: { value: 0 } };
+// sea: classic = translucent swell sphere. Default = opaque animated water shader (waves, fresnel, sun glint, shoreline foam, faint neon grid)
+const seaUniforms = { uTime: { value: 0 }, uSun: { value: new Vector3(0, 1, 0) } };
 {
-  const mat = new MeshStandardMaterial({ color: '#1e8fa3', transparent: true, opacity: 0.78, roughness: 0.35, metalness: 0.1, flatShading: true });
-  mat.onBeforeCompile = (s) => {
-    s.uniforms.uTime = seaUniforms.uTime;
-    s.vertexShader = 'uniform float uTime;\n' + s.vertexShader.replace('#include <begin_vertex>',
-      `#include <begin_vertex>
-       float sw = sin(position.x*0.9 + uTime*1.3) * cos(position.z*0.8 + uTime) * 0.06;
-       transformed += normalize(position) * sw;`);
-  };
-  scene.add(new Mesh(new IcosahedronGeometry(R, 40), mat));
+  if (MIX) {
+    // low-res height map of the world (equirectangular) so the water shader knows where the shore is
+    const W = 512, H = 256, data = new Uint8Array(W * H), dd = new Vector3();
+    for (let y = 0; y < H; y++) {
+      const lat = ((y + 0.5) / H - 0.5) * Math.PI, cl = Math.cos(lat), sl = Math.sin(lat);
+      for (let x = 0; x < W; x++) {
+        const lon = ((x + 0.5) / W - 0.5) * Math.PI * 2;
+        dd.set(cl * Math.cos(lon), sl, -cl * Math.sin(lon));
+        data[y * W + x] = Math.round(MathUtils.clamp((heightAt(dd) + 1.4) / 5.9, 0, 1) * 255);
+      }
+    }
+    const tex = new DataTexture(data, W, H, RedFormat, UnsignedByteType);
+    tex.magFilter = tex.minFilter = LinearFilter; tex.wrapS = RepeatWrapping; tex.wrapT = ClampToEdgeWrapping; tex.generateMipmaps = false; tex.needsUpdate = true;
+    scene.add(new Mesh(new IcosahedronGeometry(R, 40), new ShaderMaterial({
+      uniforms: { uTime: seaUniforms.uTime, uSun: seaUniforms.uSun, uMap: { value: tex },
+        cDeep: { value: new Color('#06304f') }, cShallow: { value: new Color('#1ab5c0') }, cSky: { value: new Color('#7fd8ff') }, cFoam: { value: new Color('#eafffb') } },
+      vertexShader: `uniform float uTime; varying vec3 vD; varying vec3 vP;
+        void main(){
+          vD = normalize(position); vec3 p = position;
+          float sw = sin(p.x*0.55 + uTime*1.1) * sin(p.z*0.5 + uTime*0.9) * 0.09 + sin((p.x+p.y)*0.8 + uTime*1.6) * 0.05;
+          p += vD * sw; vP = p;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+        }`,
+      fragmentShader: `uniform float uTime; uniform vec3 uSun; uniform sampler2D uMap; uniform vec3 cDeep, cShallow, cSky, cFoam; varying vec3 vD; varying vec3 vP;
+        void main(){
+          vec3 N0 = normalize(vD);
+          vec3 T = normalize(cross(N0, abs(N0.y) < 0.95 ? vec3(0.,1.,0.) : vec3(1.,0.,0.))), B = cross(N0, T);
+          float t = uTime;
+          // small ripples: gradient of a few travelling sines
+          float gx = cos(vP.x*2.3 + t*1.7)*0.5 + cos((vP.x+vP.z)*3.1 - t*1.3)*0.35, gz = cos(vP.z*2.1 - t*1.5)*0.5 + cos((vP.z-vP.y)*2.8 + t*1.1)*0.35;
+          vec3 N = normalize(N0 + (T*gx + B*gz) * 0.07);
+          vec3 V = normalize(cameraPosition - vP), L = normalize(uSun);
+          // shore: sample the world height map
+          vec2 uv = vec2(atan(-vD.z, vD.x) / 6.2831853 + 0.5, asin(clamp(vD.y, -1.0, 1.0)) / 3.14159265 + 0.5);
+          float h = texture2D(uMap, uv).r * 5.9 - 1.4;
+          float shallow = smoothstep(-1.38, -0.25, h);
+          vec3 col = mix(cDeep, cShallow, pow(shallow, 1.6));
+          float diff = 0.55 + 0.45 * max(dot(N, L), 0.0);
+          col *= diff;
+          float fr = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+          col = mix(col, cSky, fr * 0.4);
+          vec3 R = reflect(-L, N); col += vec3(1.0, 0.95, 0.85) * pow(max(dot(R, V), 0.0), 90.0) * 0.9;
+          // shoreline foam: a solid line at the water's edge plus a few lapping bands
+          float edge = smoothstep(-0.55, 0.0, h);
+          float bands = smoothstep(0.55, 0.9, sin(h * 17.0 - t * 1.3 + sin(vP.x * 0.8 + vP.z * 0.7) * 1.4) * 0.5 + 0.5) * edge * (1.0 - smoothstep(-0.02, 0.1, h));
+          float line = smoothstep(-0.16, -0.02, h) * (1.0 - smoothstep(0.0, 0.12, h));
+          col = mix(col, cFoam, clamp(bands * 0.55 + line * 0.9, 0.0, 1.0));
+          // faint neon grid + slow scan sweep
+          vec2 ll = vec2(uv.x * 72.0, uv.y * 36.0);
+          // line widths from the continuous direction vector, not from the wrapping longitude (no seam at +-180 degrees)
+          float fwv = length(fwidth(vD)), clat = max(sqrt(1.0 - vD.y * vD.y), 0.08);
+          vec2 f = min(vec2(fwv / clat / 6.2831853 * 72.0, fwv / 3.14159265 * 36.0), vec2(0.2));
+          vec2 gg = abs(fract(ll - 0.5) - 0.5) / f;
+          float grid = (1.0 - min(min(gg.x, gg.y), 1.0)) * (1.0 - pow(abs(vD.y), 10.0)) * (1.0 - edge);
+          float scan = smoothstep(0.97, 1.0, sin(vD.y * 30.0 - t * 0.9) * 0.5 + 0.5);
+          col += vec3(0.05, 0.6, 0.75) * grid * 0.16 + vec3(0.2, 0.5, 0.9) * scan * 0.06;
+          gl_FragColor = vec4(col, 1.0);
+        }` })));
+  } else {
+    const mat = new MeshStandardMaterial({ color: '#1e8fa3', transparent: true, opacity: 0.78, roughness: 0.35, metalness: 0.1, flatShading: true });
+    mat.onBeforeCompile = (s) => {
+      s.uniforms.uTime = seaUniforms.uTime;
+      s.vertexShader = 'uniform float uTime;\n' + s.vertexShader.replace('#include <begin_vertex>',
+        `#include <begin_vertex>
+         float sw = sin(position.x*0.9 + uTime*1.3) * cos(position.z*0.8 + uTime) * 0.06;
+         transformed += normalize(position) * sw;`);
+    };
+    if (HOLO) {
+      scene.add(new Mesh(new IcosahedronGeometry(R, 40), new ShaderMaterial({ transparent: true, uniforms: { uTime: seaUniforms.uTime },
+        vertexShader: `varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+        fragmentShader: `uniform float uTime; varying vec3 vD;
+          float grid(vec2 p){ vec2 f = min(fwidth(p), vec2(0.2)); vec2 g = abs(fract(p - 0.5) - 0.5) / f; return 1.0 - min(min(g.x, g.y), 1.0); }
+          void main(){
+            vec2 ll = vec2(atan(vD.z, vD.x + 1e-5) * 11.459, asin(clamp(vD.y, -1.0, 1.0)) * 22.918);
+            float g = grid(ll), g2 = grid(ll * 0.2) ;
+            float scan = smoothstep(0.96, 1.0, sin(vD.y * 40.0 - uTime * 1.2) * 0.5 + 0.5);
+            vec3 col = vec3(0.0, 0.03, 0.05) + vec3(0.03, 0.55, 0.65) * (g * 0.28 + g2 * 0.6) * (1.0 - pow(abs(vD.y), 10.0)) + vec3(0.3, 0.5, 1.0) * scan * 0.18;
+            gl_FragColor = vec4(min(col, vec3(2.0)), 0.88);
+          }` })));
+    } else scene.add(new Mesh(new IcosahedronGeometry(R, 40), mat));
+  }
 }
 
 // atmosphere glow
@@ -187,7 +365,7 @@ scene.add(new Mesh(new SphereGeometry(R * 1.32, 48, 48), new ShaderMaterial({
     void main(){ vec4 mv = modelViewMatrix*vec4(position,1.); vN = normalize(normalMatrix*normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }`,
   fragmentShader: `varying vec3 vN; varying vec3 vV;
     void main(){ float f = pow(1.0 - abs(dot(vN, vV)), 3.0); vec3 c = mix(vec3(0.36,0.88,0.77), vec3(0.6,0.57,0.94), f);
-      gl_FragColor = vec4(c, f*0.55); }`,
+      gl_FragColor = vec4(c, f*${HOLO ? '0.3' : MIX ? '0.4' : '0.55'}); }`,
 })));
 
 // helper: place an object on the surface at direction d, facing along tangent f
@@ -208,9 +386,10 @@ function anyTangent(up) {
   const treeGeo = new ConeGeometry(0.42, 1.3, 6); treeGeo.translate(0, 0.9, 0);
   const trunkGeo = new CylinderGeometry(0.09, 0.12, 0.4, 5); trunkGeo.translate(0, 0.2, 0);
   const rockGeo = new IcosahedronGeometry(0.35, 0);
-  const trees = new InstancedMesh(treeGeo, new MeshStandardMaterial({ color: '#2f9a78', flatShading: true }), 900);
-  const trunks = new InstancedMesh(trunkGeo, new MeshStandardMaterial({ color: '#6b4a3a', flatShading: true }), 900);
-  const rocks = new InstancedMesh(rockGeo, new MeshStandardMaterial({ color: '#7d78a3', flatShading: true }), 260);
+  const WF = (c, o) => new MeshBasicMaterial({ color: c, wireframe: true, transparent: true, opacity: o });
+  const trees = new InstancedMesh(treeGeo, HOLO ? WF(new Color('#1fe0b8').multiplyScalar(1.6), 0.9) : new MeshStandardMaterial({ color: '#2f9a78', flatShading: true }), 900);
+  const trunks = new InstancedMesh(trunkGeo, HOLO ? WF('#0d4b52', 0.7) : new MeshStandardMaterial({ color: '#6b4a3a', flatShading: true }), 900);
+  const rocks = new InstancedMesh(rockGeo, HOLO ? WF(new Color('#9a92ef').multiplyScalar(1.5), 0.9) : new MeshStandardMaterial({ color: '#7d78a3', flatShading: true }), 260);
   const o = new Object3D(); let nt = 0, nr = 0, tries = 0;
   while ((nt < 900 || nr < 260) && tries++ < 50000) {
     const d = new Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
@@ -229,7 +408,7 @@ function anyTangent(up) {
 // clouds: one InstancedMesh (single draw call); the parent Group drifts slowly
 const clouds = new Group();
 {
-  const mat = new MeshStandardMaterial({ color: '#e9ecff', flatShading: true, roughness: 1, transparent: true, opacity: 0.92 });
+  const mat = HOLO ? new MeshBasicMaterial({ color: '#7d78ff', wireframe: true, transparent: true, opacity: 0.28 }) : new MeshStandardMaterial({ color: '#e9ecff', flatShading: true, roughness: 1, transparent: true, opacity: 0.92 });
   const NC = 28, puffs3 = []; for (let i = 0; i < NC; i++) puffs3.push(3 + (i % 3));
   const total = puffs3.reduce((x, y) => x + y, 0), inst = new InstancedMesh(new IcosahedronGeometry(1, 0), mat, total);
   const o = new Object3D(), cg = new Object3D(); let n = 0;
@@ -265,6 +444,7 @@ function loadLandmark(c, holder) {
         else if (nm.startsWith('rock_')) fns.push((t) => { n.rotation.z = rz + Math.sin(t * 0.9) * 0.8; });
         if (nm.startsWith('wire_') && n.isMesh) n.material = new MeshBasicMaterial({ color: '#5de0c4', wireframe: true, transparent: true, opacity: 0.9 });
       });
+      if (HOLO) holoify(gltf.scene);   // default style bakes its neon trim into the models themselves
       holder.add(gltf.scene); resolve();
     }, undefined, () => { // fallback if a model is missing: a simple glowing ring
       holder.add(new Mesh(new TorusGeometry(1.5, 0.16, 8, 28), new MeshStandardMaterial({ color: c.color, emissive: c.color, emissiveIntensity: 1.2 })));
@@ -279,12 +459,16 @@ for (const c of COUNTRIES) {
   const g = new Group(), base = R + groundAt(c.dir);
   const col = new Color(c.color);
   const ring = new Group(); loadLandmark(c, ring);
-  ring.position.y = 0.2; ring.scale.setScalar(1.7);
-  const plinth = new Mesh(new CylinderGeometry(4.4, 4.9, 0.3, 8), new MeshStandardMaterial({ color: '#27414a', flatShading: true }));
-  plinth.position.y = 0.1;
-  const beam = new Mesh(new CylinderGeometry(0.08, 0.08, 22, 6, 1, true), new MeshBasicMaterial({ color: col, transparent: true, opacity: 0.35, blending: AdditiveBlending, depthWrite: false }));
-  beam.position.y = 12;
+  ring.position.y = 0.2; ring.scale.setScalar(c.hero ? 2.5 : 1.7);
+  const plinth = new Mesh(new CylinderGeometry(c.hero ? 6.5 : 4.4, c.hero ? 7 : 4.9, 0.3, 8), new MeshStandardMaterial({ color: '#27414a', flatShading: true }));
+  plinth.position.y = 0.1; if (HOLO) holoify(plinth);
+  const beam = new Mesh(new CylinderGeometry(c.hero ? 0.2 : 0.08, c.hero ? 0.2 : 0.08, c.hero ? 70 : 22, 6, 1, true), new MeshBasicMaterial({ color: col, transparent: true, opacity: 0.35, blending: AdditiveBlending, depthWrite: false }));
+  beam.position.y = c.hero ? 36 : 12;
   g.add(plinth, ring, beam);
+  if (MIX) {   // neon rim around the plinth
+    const rim = new Mesh(new TorusGeometry(c.hero ? 6.8 : 4.6, 0.07, 6, 8), new MeshBasicMaterial({ color: col.clone().multiplyScalar(2.4) }));
+    rim.rotation.x = Math.PI / 2; rim.position.y = 0.27; g.add(rim);
+  }
   g.scale.setScalar(VS * 1.2);
   g.position.copy(c.dir).multiplyScalar(base);
   orient(g, c.dir, anyTangent(c.dir));
@@ -336,15 +520,43 @@ const player = {
   target: null,            // unit direction the player is travelling to
   goal: null,              // country to announce on arrival (map shortcut)
   root: new Group(),
-  models: { walk: makeWalker(), boat: makeBoat(), plane: makePlane() },
+  models: HOLO ? { walk: holoify(makeWalker()), boat: holoify(makeBoat()), plane: holoify(makePlane()) } : { walk: makeWalker(), boat: makeBoat(), plane: makePlane() },
 };
+let freshStart = false;
 // spawn a little way off the Home plaza, facing the gate
 {
-  const home = COUNTRIES[0].dir, t = anyTangent(home), a = COUNTRIES[0].size * 0.35;
-  player.up.copy(home).multiplyScalar(Math.cos(a)).addScaledVector(t, -Math.sin(a)).normalize();
-  player.fwd.copy(home).sub(player.up.clone().multiplyScalar(home.dot(player.up))).normalize();
+  // returning from a case-study page (world.html#id) spawns beside that island
+  let hid = '';
+  try { hid = decodeURIComponent(location.hash.slice(1)).toLowerCase(); } catch (e) { /* malformed hash: use Home */ }
+  const start = COUNTRIES.find((c) => c.id === hid) || COUNTRIES[0];
+  if (hid) history.replaceState(null, '', location.pathname + location.search);   // one-shot: a reload or shared link starts at Home again
+  const home = start.dir;
+  if (start === COUNTRIES[0]) {
+    freshStart = true;
+    // fresh visit: stand on Home's northern edge, facing north towards the flagship E1 island
+    const north = new Vector3(0, 1, 0).addScaledVector(home, -home.y).normalize(), a = start.size * 0.72;
+    player.up.copy(home).multiplyScalar(Math.cos(a)).addScaledVector(north, Math.sin(a)).normalize();
+    player.fwd.copy(north).addScaledVector(player.up, -north.dot(player.up)).normalize();
+  } else {
+    const t = anyTangent(home), a = start.size * 0.35;
+    player.up.copy(home).multiplyScalar(Math.cos(a)).addScaledVector(t, -Math.sin(a)).normalize();
+    player.fwd.copy(home).sub(player.up.clone().multiplyScalar(home.dot(player.up))).normalize();
+  }
 }
 for (const k in player.models) { player.root.add(player.models[k]); player.models[k].visible = k === 'walk'; }
+// Detailed player models (Blender): swap in over the simple built-in ones once loaded. The built-ins stay as the fallback.
+if (!HOLO && !CLASSIC) {
+  const upgrade = (key, file) => modelLoads.push(new Promise((done) => loader.load('assets/world/models/' + file, (gltf) => {
+    const g = player.models[key], find = (n) => gltf.scene.getObjectByName(n);
+    const ud = {};
+    if (key === 'walk') { ud.body = find('body'); ud.body0 = 0; ud.legL = find('legL'); ud.legR = find('legR'); ud.armL = find('armL'); ud.armR = find('armR'); }
+    if (key === 'plane') ud.prop = find('prop');
+    if ((key === 'walk' && !ud.body) || (key === 'plane' && !ud.prop)) return done();
+    g.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });   // free the replaced built-in model
+    g.clear(); g.add(gltf.scene); Object.assign(g.userData, ud); done();
+  }, undefined, () => done())));
+  upgrade('walk', 'player_walk.glb'); upgrade('boat', 'player_boat.glb'); upgrade('plane', 'player_plane.glb');
+}
 scene.add(player.root);
 
 // tap marker
@@ -400,6 +612,7 @@ let current = null;
 function showCard(c) {
   if (c === current) return;
   current = c;
+  document.body.classList.toggle('card-open', !!c);
   if (!c) { ui.card.classList.remove('show'); return; }
   ui.cardTag.textContent = c.tag; ui.cardTitle.textContent = c.name; ui.cardBlurb.textContent = c.blurb;
   ui.cardGo.hidden = !c.href;
@@ -407,6 +620,12 @@ function showCard(c) {
   if (c.img) { ui.cardImg.src = c.img; ui.cardImg.alt = ''; ui.cardImg.hidden = false; } else ui.cardImg.hidden = true;
   ui.card.classList.add('show');
 }
+const cardMin = $('#cardMin');
+cardMin.addEventListener('click', () => {
+  const m = ui.card.classList.toggle('min');
+  cardMin.setAttribute('aria-expanded', String(!m));
+  cardMin.setAttribute('aria-label', m ? 'Expand details' : 'Collapse details');
+});
 ui.cardImg.addEventListener('error', () => { ui.cardImg.hidden = true; });
 let mapOpener = null;
 function toggleMap(open = !ui.map.classList.contains('open')) {
@@ -527,7 +746,7 @@ const camUp = new Vector3(0, 1, 0);
 // start looking North: camera sits south of the player (camRef points from player towards the camera)
 const camRef = new Vector3(0, 1, 0).addScaledVector(player.up, -player.up.y).normalize().negate();
 player.fwd.copy(camRef).negate();
-let camSpin = 0, camDrag = 0, camZoom = 1;
+let camSpin = 0, camDrag = 0, camZoom = freshStart ? 1.65 : 1;   // fresh visits start pulled back so Home's roof doesn't hide the player
 
 function step(dt) {
   time += dt;
@@ -598,7 +817,11 @@ function step(dt) {
   const m = p.models[p.mode]; m.scale.setScalar(s * VS);
   if (p.mode === 'walk') {
     const mv = Math.min(1, p.speed / SPEED.walk);
-    m.userData.body.position.y = 0.6 + Math.abs(Math.sin(time * 11)) * 0.12 * mv;
+    m.userData.body.position.y = (m.userData.body0 ?? 0.6) + Math.abs(Math.sin(time * 11)) * 0.1 * mv;
+    if (m.userData.legL) {
+      const sw = Math.sin(time * 11) * 0.75 * mv;
+      m.userData.legL.rotation.x = sw; m.userData.legR.rotation.x = -sw; m.userData.armL.rotation.x = -sw * 0.8; m.userData.armR.rotation.x = sw * 0.8;
+    }
     m.rotation.z = Math.sin(time * 11) * 0.08 * mv;
   } else if (p.mode === 'boat') {
     m.rotation.z = Math.sin(time * 2.1) * 0.08; m.rotation.x = Math.sin(time * 1.7) * 0.05; m.position.y = Math.sin(time * 2.6) * 0.06;
@@ -609,7 +832,7 @@ function step(dt) {
   if (marker.visible) { marker.userData.t += dt; const k = 1 + Math.sin(marker.userData.t * 6) * 0.15; marker.scale.set(k * VS, k * VS, k * VS); }
   for (const gt of gates) {
     gt.ring.userData.anim && gt.ring.userData.anim(time);
-    gt.beam.material.opacity = 0.25 + Math.sin(time * 2 + gt.c.dir.x * 5) * 0.1;
+    gt.beam.material.opacity = gt.c.hero ? 0.5 + Math.sin(time * 3) * 0.2 : 0.25 + Math.sin(time * 2 + gt.c.dir.x * 5) * 0.1;
   }
   if (!REDUCED) clouds.rotation.y += dt * 0.012;
   for (let i = puffs.length - 1; i >= 0; i--) {
@@ -620,6 +843,7 @@ function step(dt) {
   }
 
   sun.position.copy(p.up).multiplyScalar(140).addScaledVector(p.fwd, -60).add(tmp.crossVectors(p.up, p.fwd).multiplyScalar(60));
+  seaUniforms.uSun.value.copy(sun.position).normalize();
 
   // camera: holds its own bearing (does not swing with the player's heading); the user spins it
   const plane = p.mode === 'plane';
@@ -654,9 +878,20 @@ function updateLabels() {
   }
 }
 
+let composer = null;
+if (BLOOM) try {
+  if (!renderer.capabilities.isWebGL2 || !(renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float'))) throw new Error('no float render targets');
+  const rt = new WebGLRenderTarget(4, 4, { type: HalfFloatType, samples: 4 });   // MSAA so edge lines stay clean
+  composer = new EffectComposer(renderer, rt);
+  composer.addPass(new RenderPass(scene, camera));
+  const half = new Vector2(Math.ceil(innerWidth / 2), Math.ceil(innerHeight / 2));   // bloom runs at half resolution: cheap on phones
+  composer.addPass(new UnrealBloomPass(half, MIX ? 0.4 : 0.55, 0.4, 0.9));
+  composer.addPass(new OutputPass());
+} catch (e) { console.warn('Bloom unavailable, using plain rendering', e); composer = null; }
 function resize() {
   const w = innerWidth, h = innerHeight;
   renderer.setSize(w, h, false);
+  if (composer) composer.setSize(w, h);
   camera.aspect = w / h;
   camera.fov = w < h ? 70 : 55;
   camera.updateProjectionMatrix();
@@ -773,12 +1008,12 @@ wireMap(bigmap, null, (h) => { bigHover = h; }, (c, x, y) => {
 selectProject(null);
 
 // test hook (harmless in production)
-window.__world = { player, travelTo, COUNTRIES, heightAt };
+if (QS.has('debug')) window.__world = { player, travelTo, COUNTRIES, heightAt, scene, camera, renderer };   // test hook, only with ?debug
 
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   step(dt);
-  renderer.render(scene, camera);
+  if (composer) { try { composer.render(); } catch (e) { console.warn('Bloom failed, using plain rendering', e); composer = null; renderer.render(scene, camera); } } else renderer.render(scene, camera);
   updateLabels();
   drawWorld(mini, mctx, false, miniHover, null);
   if (ui.map.classList.contains('open')) { bigHov = drawWorld(bigmap, bctx, true, bigHover, selected); bigmap.style.cursor = bigHov ? 'pointer' : 'crosshair'; }
