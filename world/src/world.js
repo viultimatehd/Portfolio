@@ -17,9 +17,9 @@ const COUNTRIES = [
   { id: 'home', name: 'Home', tag: 'START HERE', href: 'index.html#about',
     blurb: 'Ben Jeffreys · XR designer. Walk to an island to visit a project, or open the map to fly straight there.',
     color: '#5de0c4', size: 0.30, cta: 'About Ben' },
-  { id: 'e1game', name: 'E1 Game', tag: 'SIMULATION · GAME', href: 'project.html',
+  { id: 'e1game', name: 'E1 Game', tag: 'FLAGSHIP · SIMULATION · GAME', href: 'project.html',
     blurb: 'Sole game designer · progression, customisation, HUD and game feel · Unreal Engine 5',
-    color: '#5de0c4', size: 0.30 },
+    color: '#5de0c4', size: 0.42, hero: true },
   { id: 'shatterfall', name: 'Shatterfall', tag: 'GAME DESIGN · ENCOUNTERS', href: 'shatterfall.html',
     blurb: 'Co-op survival game · difficulty scaling, item balancing, encounter pacing & playtesting',
     img: 'assets/web/shatterfall-maptiles.jpg', color: '#9a92ef', size: 0.27 },
@@ -53,13 +53,20 @@ const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // Spread island centres evenly (Fibonacci sphere), home first.
 // Home sits at the bottom-middle of the world map (lon 0, southern latitudes); the other islands fill the remaining Fibonacci slots.
-COUNTRIES.forEach((c, i) => {
-  const n = COUNTRIES.length;
-  if (c.id === 'home') { const y = -1 + 0.5 / n * 2; c.dir = new Vector3(Math.sqrt(1 - y * y), y, 0); return; }   // east axis is -z, so z = 0 is lon 0
-  const k = i - 1, y = 1 - (k + 0.5) / n * 2, r = Math.sqrt(1 - y * y);
-  const th = k * Math.PI * (3 - Math.sqrt(5)) + 5.96;
-  c.dir = new Vector3(Math.cos(th) * r, y, Math.sin(th) * r).normalize();
-});
+const HERO_GAP = 0.9;      // E1 Game (the flagship) sits due north of Home, this many radians away: in view from spawn
+{
+  const others = COUNTRIES.filter((c) => c.id !== 'home' && !c.hero), n = 12;
+  const hy = -1 + 0.5 / COUNTRIES.length * 2;
+  COUNTRIES.forEach((c) => {
+    if (c.id === 'home') c.dir = new Vector3(Math.sqrt(1 - hy * hy), hy, 0);   // east axis is -z, so z = 0 is lon 0
+    else if (c.hero) { const lat = Math.asin(hy) + HERO_GAP; c.dir = new Vector3(Math.cos(lat), Math.sin(lat), 0); }
+  });
+  others.forEach((c, k) => {
+    const y = 1 - (k + 0.5) / n * 2, r = Math.sqrt(1 - y * y);
+    const th = k * Math.PI * (3 - Math.sqrt(5)) + 2.1;   // phase picked to maximise the gaps between islands
+    c.dir = new Vector3(Math.cos(th) * r, y, Math.sin(th) * r).normalize();
+  });
+}
 
 // ---------------------------------------------------------------- terrain
 // Cheap deterministic 3D value noise, shared by mesh build and gameplay so they always agree.
@@ -279,11 +286,11 @@ for (const c of COUNTRIES) {
   const g = new Group(), base = R + groundAt(c.dir);
   const col = new Color(c.color);
   const ring = new Group(); loadLandmark(c, ring);
-  ring.position.y = 0.2; ring.scale.setScalar(1.7);
-  const plinth = new Mesh(new CylinderGeometry(4.4, 4.9, 0.3, 8), new MeshStandardMaterial({ color: '#27414a', flatShading: true }));
+  ring.position.y = 0.2; ring.scale.setScalar(c.hero ? 2.5 : 1.7);
+  const plinth = new Mesh(new CylinderGeometry(c.hero ? 6.5 : 4.4, c.hero ? 7 : 4.9, 0.3, 8), new MeshStandardMaterial({ color: '#27414a', flatShading: true }));
   plinth.position.y = 0.1;
-  const beam = new Mesh(new CylinderGeometry(0.08, 0.08, 22, 6, 1, true), new MeshBasicMaterial({ color: col, transparent: true, opacity: 0.35, blending: AdditiveBlending, depthWrite: false }));
-  beam.position.y = 12;
+  const beam = new Mesh(new CylinderGeometry(c.hero ? 0.2 : 0.08, c.hero ? 0.2 : 0.08, c.hero ? 70 : 22, 6, 1, true), new MeshBasicMaterial({ color: col, transparent: true, opacity: 0.35, blending: AdditiveBlending, depthWrite: false }));
+  beam.position.y = c.hero ? 36 : 12;
   g.add(plinth, ring, beam);
   g.scale.setScalar(VS * 1.2);
   g.position.copy(c.dir).multiplyScalar(base);
@@ -344,9 +351,17 @@ const player = {
   let hid = '';
   try { hid = decodeURIComponent(location.hash.slice(1)).toLowerCase(); } catch (e) { /* malformed hash: use Home */ }
   const start = COUNTRIES.find((c) => c.id === hid) || COUNTRIES[0];
-  const home = start.dir, t = anyTangent(home), a = start.size * 0.35;
-  player.up.copy(home).multiplyScalar(Math.cos(a)).addScaledVector(t, -Math.sin(a)).normalize();
-  player.fwd.copy(home).sub(player.up.clone().multiplyScalar(home.dot(player.up))).normalize();
+  const home = start.dir;
+  if (start === COUNTRIES[0]) {
+    // fresh visit: stand on Home's northern edge, facing north towards the flagship E1 island
+    const north = new Vector3(0, 1, 0).addScaledVector(home, -home.y).normalize(), a = start.size * 0.62;
+    player.up.copy(home).multiplyScalar(Math.cos(a)).addScaledVector(north, Math.sin(a)).normalize();
+    player.fwd.copy(north).addScaledVector(player.up, -north.dot(player.up)).normalize();
+  } else {
+    const t = anyTangent(home), a = start.size * 0.35;
+    player.up.copy(home).multiplyScalar(Math.cos(a)).addScaledVector(t, -Math.sin(a)).normalize();
+    player.fwd.copy(home).sub(player.up.clone().multiplyScalar(home.dot(player.up))).normalize();
+  }
 }
 for (const k in player.models) { player.root.add(player.models[k]); player.models[k].visible = k === 'walk'; }
 scene.add(player.root);
@@ -620,7 +635,7 @@ function step(dt) {
   if (marker.visible) { marker.userData.t += dt; const k = 1 + Math.sin(marker.userData.t * 6) * 0.15; marker.scale.set(k * VS, k * VS, k * VS); }
   for (const gt of gates) {
     gt.ring.userData.anim && gt.ring.userData.anim(time);
-    gt.beam.material.opacity = 0.25 + Math.sin(time * 2 + gt.c.dir.x * 5) * 0.1;
+    gt.beam.material.opacity = gt.c.hero ? 0.5 + Math.sin(time * 3) * 0.2 : 0.25 + Math.sin(time * 2 + gt.c.dir.x * 5) * 0.1;
   }
   if (!REDUCED) clouds.rotation.y += dt * 0.012;
   for (let i = puffs.length - 1; i >= 0; i--) {
