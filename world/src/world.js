@@ -444,7 +444,7 @@ function loadLandmark(c, holder) {
         else if (nm.startsWith('rock_')) fns.push((t) => { n.rotation.z = rz + Math.sin(t * 0.9) * 0.8; });
         if (nm.startsWith('wire_') && n.isMesh) n.material = new MeshBasicMaterial({ color: '#5de0c4', wireframe: true, transparent: true, opacity: 0.9 });
       });
-      if (HOLO || MIX) holoify(gltf.scene);
+      if (HOLO) holoify(gltf.scene);   // default style bakes its neon trim into the models themselves
       holder.add(gltf.scene); resolve();
     }, undefined, () => { // fallback if a model is missing: a simple glowing ring
       holder.add(new Mesh(new TorusGeometry(1.5, 0.16, 8, 28), new MeshStandardMaterial({ color: c.color, emissive: c.color, emissiveIntensity: 1.2 })));
